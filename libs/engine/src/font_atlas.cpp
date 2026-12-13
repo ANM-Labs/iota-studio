@@ -968,13 +968,34 @@ struct FontAtlasCache::Impl {
   void initStbFonts() {
     if (stbInitAttempted) return;
     stbInitAttempted = true;
-    for (const char* p : {"/assets/fonts/NotoSans-Regular.ttf", "assets/fonts/NotoSans-Regular.ttf"}) {
+    static constexpr const char* kSansCandidates[] = {
+        "/assets/fonts/NotoSans-Regular.ttf",
+        "assets/fonts/NotoSans-Regular.ttf",
+#ifdef __ANDROID__
+        "/system/fonts/Roboto-Regular.ttf",
+        "/system/fonts/RobotoStatic-Regular.ttf",
+        "/system/fonts/RobotoFlex-Regular.ttf",
+        "/system/fonts/NotoSans-Regular.ttf",
+        "/system/fonts/DroidSans.ttf",
+#endif
+    };
+    for (const char* p : kSansCandidates) {
       if (auto bytes = readFileBytes(iota::core::pathFromUtf8(p)); !bytes.empty()) {
         defaultStbSans = loadStbFaceFromBytes(std::move(bytes));
         if (defaultStbSans) break;
       }
     }
-    for (const char* p : {"/assets/fonts/NotoSansMono-Regular.ttf", "assets/fonts/NotoSansMono-Regular.ttf"}) {
+    static constexpr const char* kMonoCandidates[] = {
+        "/assets/fonts/NotoSansMono-Regular.ttf",
+        "assets/fonts/NotoSansMono-Regular.ttf",
+#ifdef __ANDROID__
+        "/system/fonts/DroidSansMono.ttf",
+        "/system/fonts/RobotoMono-Regular.ttf",
+        "/system/fonts/NotoSansMono-Regular.ttf",
+        "/system/fonts/CutiveMono.ttf",
+#endif
+    };
+    for (const char* p : kMonoCandidates) {
       if (auto bytes = readFileBytes(iota::core::pathFromUtf8(p)); !bytes.empty()) {
         defaultStbMono = loadStbFaceFromBytes(std::move(bytes));
         if (defaultStbMono) break;

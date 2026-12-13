@@ -72,6 +72,12 @@ class AudioEngine {
                          float visOffsetMs,
                          std::vector<float>& outMono) const;
 
+  /// Extracts `numFrames` interleaved stereo 16-bit PCM frames starting at `startFrame`
+  /// for offline audio encoding. Zero-pads out of track bounds.
+  void extractStereoPcm16(int64_t startFrame,
+                          int numFrames,
+                          std::vector<int16_t>& outStereo) const;
+
   /// Samples min/max waveform peaks over [startSec, endSec] into `numBins` buckets
   /// using the precomputed 4-level mip pyramid.
   void sampleWaveformPeaks(double startSec,
