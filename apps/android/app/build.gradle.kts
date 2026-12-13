@@ -1,7 +1,29 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
 }
+
+val localProps = Properties().apply {
+  val f = rootProject.file("local.properties")
+  if (f.isFile) {
+    f.inputStream().use { load(it) }
+  }
+}
+
+fun resolveSigningProp(name: String): String? =
+  System.getenv(name)?.takeIf { it.isNotBlank() }
+    ?: localProps.getProperty(name)?.takeIf { it.isNotBlank() }
+
+val abiList = (findProperty("IOTA_ABIS") as? String)
+  ?.split(",")
+  ?.map { it.trim() }
+  ?.filter { it.isNotEmpty() }
+  ?: listOf("arm64-v8a", "x86_64")
+
+val resolvedVersionCode = (findProperty("IOTA_VERSION_CODE") as? String)?.toIntOrNull() ?: 1
+val resolvedVersionName = (findProperty("IOTA_VERSION_NAME") as? String)?.takeIf { it.isNotBlank() } ?: "0.1.0-alpha"
 
 android {
   namespace = "dev.vorlie.iotastudio"
@@ -12,11 +34,11 @@ android {
     applicationId = "dev.vorlie.iotastudio"
     minSdk = 26
     targetSdk = 35
-    versionCode = 1
-    versionName = "0.1.0-alpha"
+    versionCode = resolvedVersionCode
+    versionName = resolvedVersionName
 
     ndk {
-      abiFilters += listOf("arm64-v8a", "x86_64")
+      abiFilters += abiList
     }
 
     externalNativeBuild {
@@ -43,10 +65,30 @@ android {
     }
   }
 
+  signingConfigs {
+    val storePath = resolveSigningProp("IOTA_STORE_FILE")
+    val storePass = resolveSigningProp("IOTA_STORE_PASSWORD")
+    val keyAliasName = resolveSigningProp("IOTA_KEY_ALIAS")
+    val keyPass = resolveSigningProp("IOTA_KEY_PASSWORD")
+    if (storePath != null && storePass != null && keyAliasName != null && keyPass != null) {
+      val storeFileObj = file(storePath)
+      if (storeFileObj.isFile) {
+        create("release") {
+          storeFile = storeFileObj
+          storePassword = storePass
+          keyAlias = keyAliasName
+          keyPassword = keyPass
+        }
+      }
+    }
+  }
+
   buildTypes {
     release {
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      signingConfigs.findByName("release")?.let { signingConfig = it }
     }
   }
 
