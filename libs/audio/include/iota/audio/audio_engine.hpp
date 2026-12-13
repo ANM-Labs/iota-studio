@@ -42,6 +42,9 @@ class AudioEngine {
 
   bool loadFile(const std::filesystem::path& path, std::string* outError = nullptr);
   bool loadTrack(AudioTrackData track, std::string* outError = nullptr);
+  bool appendStereoPcmChunk(const float* interleavedStereo,
+                            size_t numStereoSamples,
+                            uint64_t expectedTrackRevision);
   void unload();
 
   void play();

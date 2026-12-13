@@ -21,7 +21,9 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -82,6 +84,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -185,6 +189,7 @@ private fun IotaPlayerScreen() {
     var scrubPosition by remember { mutableFloatStateOf(0f) }
 
     val glViewRef = remember { mutableStateOf<GLSurfaceView?>(null) }
+    var audioDecodeJob by remember { mutableStateOf<Job?>(null) }
     var isExporting by remember { mutableStateOf(false) }
     var exportProgress by remember { mutableStateOf<ExportProgress?>(null) }
     var exportResult by remember { mutableStateOf<ExportResult?>(null) }
@@ -295,18 +300,36 @@ private fun IotaPlayerScreen() {
     }
 
     fun decodeAndLoadAudio(uri: Uri, displayName: String) {
-        statusMessage = "Decoding $displayName..."
-        scope.launch {
+        audioDecodeJob?.cancel()
+        statusMessage = "Loading $displayName..."
+        audioDecodeJob = scope.launch {
             val err = withContext(Dispatchers.IO) {
+                var trackRevision = -1L
                 try {
-                    val decoded = AndroidAudioDecoder.decodeUri(context, uri)
-                    IotaNative.nativeLoadAudioPcm(
-                        decoded.interleavedStereo,
-                        decoded.sampleRate,
-                        decoded.channels,
-                        displayName
+                    AndroidAudioDecoder.decodeUriProgressive(
+                        context = context,
+                        uri = uri,
+                        onFirstChunk = { pcm, sr ->
+                            if (!isActive) return@decodeUriProgressive false
+                            trackRevision = IotaNative.nativeLoadAudioPcmBegin(pcm, sr, 2, displayName)
+                            if (trackRevision >= 0L) {
+                                scope.launch {
+                                    activeAudioLabel = displayName
+                                    statusMessage = null
+                                }
+                                true
+                            } else {
+                                false
+                            }
+                        },
+                        onNextChunk = { pcm ->
+                            if (!isActive || trackRevision < 0L) return@decodeUriProgressive false
+                            IotaNative.nativeAppendAudioPcmChunk(pcm, trackRevision)
+                        }
                     )
+                    if (trackRevision >= 0L) "" else "Failed to initialize PCM stream"
                 } catch (_: Exception) {
+                    if (!isActive) return@withContext ""
                     try {
                         val ext = displayName.substringAfterLast('.', "mp3").take(8)
                         val cached = File(context.cacheDir, "picked_audio.$ext")
@@ -319,11 +342,13 @@ private fun IotaPlayerScreen() {
                     }
                 }
             }
-            if (err.isEmpty()) {
-                activeAudioLabel = displayName
-                statusMessage = null
-            } else {
+            if (err.isNotEmpty()) {
                 statusMessage = "Audio error: $err"
+            } else {
+                activeAudioLabel = displayName
+                if (statusMessage?.startsWith("Loading ") == true) {
+                    statusMessage = null
+                }
             }
         }
     }
@@ -449,6 +474,13 @@ private fun IotaPlayerScreen() {
     }
 
     Box(modifier = Modifier.fillMaxSize().background(StudioBg)) {
+        val bottomDrawerFraction = if (windowMetrics.screenHeightDp < 680) 0.46f else 0.42f
+        val bottomDrawerVisible = !windowMetrics.usesSideInspector &&
+            settings.mobileInspectorStyle == 1 &&
+            inspectorOpen &&
+            hudVisible &&
+            activeView == ActiveView.Studio
+
         // Primary Studio Viewport (always mounted so EGL context stays warm)
         Row(
             modifier = Modifier
@@ -463,6 +495,19 @@ private fun IotaPlayerScreen() {
                 AndroidView(
                     modifier = Modifier
                         .fillMaxSize()
+                        .then(
+                            if (bottomDrawerVisible) {
+                                Modifier
+                                    .statusBarsPadding()
+                                    .navigationBarsPadding()
+                                    .padding(
+                                        top = 56.dp,
+                                        bottom = (windowMetrics.screenHeightDp * bottomDrawerFraction).dp + 92.dp
+                                    )
+                            } else {
+                                Modifier
+                            }
+                        )
                         .pointerInput(Unit) {
                             detectTapGestures(onTap = { hudVisible = !hudVisible })
                         }
@@ -726,7 +771,7 @@ private fun IotaPlayerScreen() {
 
                             statusMessage?.let { msg ->
                                 Spacer(modifier = Modifier.height(6.dp))
-                                val isInfo = msg.startsWith("Decoding ")
+                                val isInfo = msg.startsWith("Decoding ") || msg.startsWith("Loading ")
                                 Surface(
                                     color = (if (isInfo) StudioAccent else StudioError).copy(alpha = 0.16f),
                                     shape = RoundedCornerShape(8.dp),
@@ -745,8 +790,8 @@ private fun IotaPlayerScreen() {
                             }
                         }
 
-                        // Compact phone bottom Inspector drawer
-                        if (!windowMetrics.usesSideInspector) {
+                        // Compact phone bottom Inspector drawer (when chosen in Settings)
+                        if (!windowMetrics.usesSideInspector && settings.mobileInspectorStyle == 1) {
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = inspectorOpen,
                                 enter = slideInVertically(initialOffsetY = { it }),
@@ -760,7 +805,7 @@ private fun IotaPlayerScreen() {
                                         bottom = 88.dp
                                     )
                                     .fillMaxWidth()
-                                    .fillMaxHeight(if (windowMetrics.screenHeightDp < 680) 0.42f else 0.38f)
+                                    .fillMaxHeight(bottomDrawerFraction)
                             ) {
                                 InspectorPanel(
                                     scene = sceneSnapshot,
@@ -950,6 +995,23 @@ private fun IotaPlayerScreen() {
                     )
                 }
             }
+        }
+
+        // Compact phone full-height translucent Inspector overlay (default)
+        AnimatedVisibility(
+            visible = !windowMetrics.usesSideInspector && settings.mobileInspectorStyle == 0 && inspectorOpen && activeView == ActiveView.Studio,
+            enter = fadeIn() + slideInHorizontally(initialOffsetX = { -it / 4 }),
+            exit = fadeOut() + slideOutHorizontally(targetOffsetX = { -it / 4 }),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            MobileInspectorOverlay(
+                scene = sceneSnapshot,
+                onSceneMutated = {
+                    isProjectDirty = true
+                    refreshInspector()
+                },
+                onClose = { inspectorOpen = false }
+            )
         }
 
         // Full-screen Projects page

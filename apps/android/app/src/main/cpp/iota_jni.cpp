@@ -354,7 +354,8 @@ nlohmann::json serializeElementProps(const iota::model::Element& el,
           {"min", minVal},
           {"max", maxVal},
       });
-    } else if (head == "sel" || head == "i_blend" || head == "i_scale") {
+    } else if (head == "sel" || head == "i_blend" || head == "i_scale" ||
+               (head == "_child" && !parsed.choices.empty())) {
       nlohmann::json choices = nlohmann::json::array();
       std::string curVal = el.props.getString(key, "");
       if (head == "i_blend") {
@@ -868,6 +869,78 @@ Java_dev_vorlie_iotastudio_IotaNative_nativeLoadAudioPcm(JNIEnv* env,
   return env->NewStringUTF("");
 }
 
+JNIEXPORT jlong JNICALL
+Java_dev_vorlie_iotastudio_IotaNative_nativeLoadAudioPcmBegin(JNIEnv* env,
+                                                              jobject /*thiz*/,
+                                                              jfloatArray pcmArray,
+                                                              jint sampleRate,
+                                                              jint channels,
+                                                              jstring title) {
+  if (!pcmArray || sampleRate <= 0 || channels <= 0) {
+    return -1;
+  }
+  const jsize len = env->GetArrayLength(pcmArray);
+  if (len <= 0) {
+    return -1;
+  }
+
+  iota::audio::AudioTrackData track;
+  track.sampleRate = static_cast<int>(sampleRate);
+  track.channels = static_cast<int>(channels);
+  if (title) {
+    const char* tChars = env->GetStringUTFChars(title, nullptr);
+    if (tChars) track.title = tChars;
+    env->ReleaseStringUTFChars(title, tChars);
+  }
+  track.interleavedPcm.resize(static_cast<size_t>(len));
+  env->GetFloatArrayRegion(pcmArray, 0, len, track.interleavedPcm.data());
+  iota::audio::rebuildMonoAndDuration(track);
+
+  std::lock_guard<std::mutex> lock(gState.mutex);
+  ensureAudioInitializedLocked();
+  std::string err;
+  if (!gState.audio->loadTrack(std::move(track), &err)) {
+    IOTA_LOGE("AudioEngine::loadTrack(PCM begin) failed: %s", err.c_str());
+    return -1;
+  }
+  gState.audio->setVolume(1.0f);
+  gState.audio->seekSeconds(0.0);
+  gState.fallbackPlayTimeSec = 0.0;
+  if (gState.playing) {
+    gState.audio->play();
+  }
+  const uint64_t rev = gState.audio->trackRevision();
+  IOTA_LOGI("Streaming MediaCodec PCM started: %.1fs @ %d Hz (rev=%llu)",
+            gState.audio->durationSeconds(),
+            static_cast<int>(sampleRate),
+            static_cast<unsigned long long>(rev));
+  return static_cast<jlong>(rev);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_dev_vorlie_iotastudio_IotaNative_nativeAppendAudioPcmChunk(JNIEnv* env,
+                                                                jobject /*thiz*/,
+                                                                jfloatArray pcmArray,
+                                                                jlong expectedRevision) {
+  if (!pcmArray || expectedRevision < 0) {
+    return JNI_FALSE;
+  }
+  const jsize len = env->GetArrayLength(pcmArray);
+  if (len < 2) {
+    return JNI_FALSE;
+  }
+  std::vector<float> chunk(static_cast<size_t>(len));
+  env->GetFloatArrayRegion(pcmArray, 0, len, chunk.data());
+
+  std::lock_guard<std::mutex> lock(gState.mutex);
+  if (!gState.audio) {
+    return JNI_FALSE;
+  }
+  const bool ok = gState.audio->appendStereoPcmChunk(
+      chunk.data(), chunk.size(), static_cast<uint64_t>(expectedRevision));
+  return ok ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT void JNICALL
 Java_dev_vorlie_iotastudio_IotaNative_nativeSetPlaying(JNIEnv* /*env*/,
                                                        jobject /*thiz*/,
@@ -913,7 +986,6 @@ Java_dev_vorlie_iotastudio_IotaNative_nativeGetSceneJson(JNIEnv* env, jobject /*
 
     for (size_t ei = 0; ei < comp.elements.size(); ++ei) {
       const auto& el = comp.elements[ei];
-      if (el.type == iota::model::ElementType::AudioProvider) continue;
       const std::string fallbackName = std::string(iota::model::elementTypeToString(el.type));
       layers.push_back({
           {"elemIndex", static_cast<int>(ei)},
@@ -1152,6 +1224,9 @@ Java_dev_vorlie_iotastudio_IotaNative_nativeSetPropertyString(JNIEnv* env,
       if (!entry->groupTag.empty()) group = entry->groupTag;
     }
     el->props.setString(keyStr, valStr, tag, group);
+    if (auto* updated = el->props.find(keyStr); updated && tag.rfind("_child", 0) == 0) {
+      iota::model::seedVariantChildren(*updated, keyStr, valStr);
+    }
     gState.projectDirty = true;
   }
 }
@@ -1399,6 +1474,19 @@ Java_dev_vorlie_iotastudio_IotaNative_nativeImportLocalAsset(JNIEnv* env,
   gState.projectDirty = true;
   const std::string uri = "local:" + fStr;
   return env->NewStringUTF(uri.c_str());
+}
+
+JNIEXPORT jint JNICALL
+Java_dev_vorlie_iotastudio_IotaNative_nativeAddComposition(JNIEnv* /*env*/, jobject /*thiz*/) {
+  std::lock_guard<std::mutex> lock(gState.mutex);
+  const int newIdx = static_cast<int>(gState.project.compositions.size());
+  iota::model::Composition comp;
+  comp.id = "comp_" + std::to_string(newIdx + 1);
+  comp.displayName = "Composition " + std::to_string(newIdx + 1);
+  gState.project.compositions.push_back(std::move(comp));
+  gState.commandStack.pushSnapshot("Add Composition", gState.project);
+  gState.projectDirty = true;
+  return newIdx;
 }
 
 JNIEXPORT void JNICALL

@@ -107,6 +107,147 @@ object StudioIcons {
         }
     }
 
+    val ChevronLeft: ImageVector by lazy {
+        strokeIcon("ChevronLeft") {
+            strokePath(strokeWidth = 2.0f) {
+                moveTo(15f, 6f)
+                lineTo(9f, 12f)
+                lineTo(15f, 18f)
+            }
+        }
+    }
+
+    val Composition: ImageVector by lazy {
+        strokeIcon("Composition") {
+            strokePath(strokeWidth = 1.8f) {
+                moveTo(3.5f, 5.5f)
+                arcTo(1.5f, 1.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 5f, 4f)
+                lineTo(19f, 4f)
+                arcTo(1.5f, 1.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 20.5f, 5.5f)
+                lineTo(20.5f, 18.5f)
+                arcTo(1.5f, 1.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 19f, 20f)
+                lineTo(5f, 20f)
+                arcTo(1.5f, 1.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 3.5f, 18.5f)
+                close()
+                moveTo(3.5f, 16f)
+                lineTo(9f, 11.5f)
+                lineTo(13.5f, 15.5f)
+                lineTo(16.5f, 13f)
+                lineTo(20.5f, 16.5f)
+            }
+            fillPath {
+                circle(8.2f, 8.2f, 1.3f)
+            }
+        }
+    }
+
+    val LayerSpectrum: ImageVector by lazy {
+        strokeIcon("LayerSpectrum") {
+            strokePath(strokeWidth = 2.2f) {
+                moveTo(5f, 18f)
+                lineTo(5f, 12f)
+                moveTo(9.5f, 18f)
+                lineTo(9.5f, 6f)
+                moveTo(14.5f, 18f)
+                lineTo(14.5f, 9f)
+                moveTo(19f, 18f)
+                lineTo(19f, 13.5f)
+            }
+        }
+    }
+
+    val LayerParticles: ImageVector by lazy {
+        strokeIcon("LayerParticles") {
+            fillPath {
+                circle(12f, 12f, 2.0f)
+                circle(6f, 7.5f, 1.5f)
+                circle(18f, 7f, 1.3f)
+                circle(7.5f, 17.5f, 1.4f)
+                circle(17f, 16.5f, 1.7f)
+            }
+        }
+    }
+
+    val LayerImage: ImageVector by lazy {
+        strokeIcon("LayerImage") {
+            strokePath(strokeWidth = 1.8f) {
+                moveTo(4f, 6f)
+                arcTo(1.5f, 1.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 5.5f, 4.5f)
+                lineTo(18.5f, 4.5f)
+                arcTo(1.5f, 1.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 20f, 6f)
+                lineTo(20f, 18f)
+                arcTo(1.5f, 1.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 18.5f, 19.5f)
+                lineTo(5.5f, 19.5f)
+                arcTo(1.5f, 1.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 4f, 18f)
+                close()
+                moveTo(4.5f, 16.5f)
+                lineTo(9.5f, 11.5f)
+                lineTo(14f, 15.5f)
+                lineTo(16.5f, 13.5f)
+                lineTo(19.8f, 16.8f)
+            }
+            fillPath {
+                circle(15.5f, 8.5f, 1.2f)
+            }
+        }
+    }
+
+    val LayerShape: ImageVector by lazy {
+        strokeIcon("LayerShape") {
+            strokePath(strokeWidth = 1.8f) {
+                circle(9.5f, 14f, 4.5f)
+                moveTo(11f, 5f)
+                lineTo(19f, 5f)
+                lineTo(19f, 13f)
+                lineTo(11f, 13f)
+                close()
+            }
+        }
+    }
+
+    val LayerText: ImageVector by lazy {
+        strokeIcon("LayerText") {
+            strokePath(strokeWidth = 2.1f) {
+                moveTo(5.5f, 6f)
+                lineTo(18.5f, 6f)
+                moveTo(12f, 6f)
+                lineTo(12f, 18.5f)
+                moveTo(9f, 18.5f)
+                lineTo(15f, 18.5f)
+            }
+        }
+    }
+
+    val LayerAudio: ImageVector by lazy {
+        strokeIcon("LayerAudio") {
+            strokePath(strokeWidth = 2.0f) {
+                moveTo(3.5f, 12f)
+                lineTo(6.5f, 12f)
+                lineTo(9f, 6.5f)
+                lineTo(12.5f, 17.5f)
+                lineTo(16f, 8.5f)
+                lineTo(18f, 12f)
+                lineTo(20.5f, 12f)
+            }
+        }
+    }
+
+    val LayerShader: ImageVector by lazy {
+        strokeIcon("LayerShader") {
+            strokePath(strokeWidth = 1.8f) {
+                moveTo(12f, 3.5f)
+                lineTo(14.5f, 9.5f)
+                lineTo(20.5f, 12f)
+                lineTo(14.5f, 14.5f)
+                lineTo(12f, 20.5f)
+                lineTo(9.5f, 14.5f)
+                lineTo(3.5f, 12f)
+                lineTo(9.5f, 9.5f)
+                close()
+            }
+        }
+    }
+
     val Plus: ImageVector by lazy {
         strokeIcon("Plus") {
             strokePath(strokeWidth = 2.0f) {

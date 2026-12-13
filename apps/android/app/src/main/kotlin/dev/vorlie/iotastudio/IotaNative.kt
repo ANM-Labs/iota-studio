@@ -47,6 +47,17 @@ object IotaNative {
         title: String,
     ): String
 
+    /** Starts progressive PCM track playback; returns trackRevision (>= 0) or -1 on error. */
+    external fun nativeLoadAudioPcmBegin(
+        pcm: FloatArray,
+        sampleRate: Int,
+        channels: Int,
+        title: String,
+    ): Long
+
+    /** Appends decoded stereo PCM chunk while progressive decoding runs. */
+    external fun nativeAppendAudioPcmChunk(pcm: FloatArray, expectedRevision: Long): Boolean
+
     external fun nativeSetPlaying(playing: Boolean)
     external fun nativeSeek(timeSec: Double)
 
@@ -82,6 +93,7 @@ object IotaNative {
     external fun nativeMoveLayer(compIdx: Int, elemIdx: Int, delta: Int)
     external fun nativeAddInlineEffect(compIdx: Int, elemIdx: Int, effectTypeName: String): String
     external fun nativeImportLocalAsset(filename: String, bytes: ByteArray): String
+    external fun nativeAddComposition(): Int
 
     external fun nativeOrbitCamera(deltaYawDeg: Float, deltaPitchDeg: Float)
     external fun nativeGetGpuInfo(): String

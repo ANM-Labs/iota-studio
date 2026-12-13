@@ -64,6 +64,7 @@ data class AppSettings(
     val showFps: Boolean = true,
     val keepScreenOn: Boolean = true,
     val pauseAudioInBackground: Boolean = true,
+    val mobileInspectorStyle: Int = 0, // 0=Overlay Rail, 1=Bottom Drawer
 ) {
     fun resolvedTargetFps(): Int = when (fpsCapIndex) {
         0 -> 30
@@ -88,6 +89,7 @@ object SettingsStore {
     private const val KEY_SHOW_FPS = "show_fps"
     private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
     private const val KEY_PAUSE_BG = "pause_audio_bg"
+    private const val KEY_MOBILE_INSPECTOR_STYLE = "mobile_inspector_style"
 
     fun load(context: Context): AppSettings {
         val p = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -100,6 +102,7 @@ object SettingsStore {
             showFps = p.getBoolean(KEY_SHOW_FPS, true),
             keepScreenOn = p.getBoolean(KEY_KEEP_SCREEN_ON, true),
             pauseAudioInBackground = p.getBoolean(KEY_PAUSE_BG, true),
+            mobileInspectorStyle = p.getInt(KEY_MOBILE_INSPECTOR_STYLE, 0).coerceIn(0, 1),
         )
     }
 
@@ -113,6 +116,7 @@ object SettingsStore {
             .putBoolean(KEY_SHOW_FPS, settings.showFps)
             .putBoolean(KEY_KEEP_SCREEN_ON, settings.keepScreenOn)
             .putBoolean(KEY_PAUSE_BG, settings.pauseAudioInBackground)
+            .putInt(KEY_MOBILE_INSPECTOR_STYLE, settings.mobileInspectorStyle)
             .apply()
     }
 }
@@ -338,6 +342,51 @@ fun SettingsScreen(
                 }
             }
 
+            // Interface section
+            SectionHeader("INTERFACE")
+            Surface(
+                color = SetCard,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, SetBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column {
+                        Text("Phone Inspector Layout", color = SetText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            "Portrait phone mode only; tablets & landscape always use the side panel",
+                            color = SetMuted,
+                            fontSize = 10.sp
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val layoutLabels = listOf("Overlay (Rail)", "Bottom Drawer")
+                        layoutLabels.forEachIndexed { idx, label ->
+                            val selected = settings.mobileInspectorStyle == idx
+                            Surface(
+                                onClick = { onSettingsChanged(settings.copy(mobileInspectorStyle = idx)) },
+                                color = if (selected) SetAccent.copy(alpha = 0.18f) else SetBg,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, if (selected) SetAccent else SetBorder),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (selected) SetAccent else SetMuted,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Playback section
             SectionHeader("PLAYBACK")
             Surface(
@@ -384,7 +433,7 @@ fun SettingsScreen(
                                     ""
                                 }
                                 val summary = buildString {
-                                    appendLine("Iota Studio Android 0.1.0-alpha (Engine v2.4.0)")
+                                    appendLine("Iota Studio Android v2.6.0 (Engine v2.6.0)")
                                     appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
                                     appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
                                     appendLine("GPU: $gpuInfo")

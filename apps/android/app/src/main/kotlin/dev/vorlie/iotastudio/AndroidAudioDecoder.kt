@@ -22,6 +22,44 @@ object AndroidAudioDecoder {
     private const val MAX_DURATION_SEC = 720 // 12 minutes safety cap (~250 MB stereo float max)
 
     fun decodeUri(context: Context, uri: Uri): DecodedAudioPcm {
+        val chunks = ArrayList<FloatArray>(16)
+        var totalSamples = 0
+        var outRate = 44100
+        decodeUriProgressive(
+            context = context,
+            uri = uri,
+            onFirstChunk = { pcm, sr ->
+                outRate = sr
+                chunks.add(pcm)
+                totalSamples += pcm.size
+                true
+            },
+            onNextChunk = { pcm ->
+                chunks.add(pcm)
+                totalSamples += pcm.size
+                true
+            }
+        )
+        require(totalSamples > 0) { "Decoded audio stream was empty" }
+        val merged = FloatArray(totalSamples)
+        var offset = 0
+        for (c in chunks) {
+            c.copyInto(merged, destinationOffset = offset)
+            offset += c.size
+        }
+        return DecodedAudioPcm(interleavedStereo = merged, sampleRate = outRate, channels = 2)
+    }
+
+    /**
+     * Streams decoded stereo float PCM in chunks so playback can start after ~3 seconds of audio
+     * while the remainder of the track finishes decoding in the background.
+     */
+    fun decodeUriProgressive(
+        context: Context,
+        uri: Uri,
+        onFirstChunk: (pcm: FloatArray, sampleRate: Int) -> Boolean,
+        onNextChunk: (pcm: FloatArray) -> Boolean,
+    ) {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -48,8 +86,38 @@ object AndroidAudioDecoder {
             var channels = inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
 
             val maxFrames = sampleRate.toLong() * MAX_DURATION_SEC
-            val chunks = ArrayList<FloatArray>(128)
-            var totalStereoSamples = 0
+            val firstChunkTargetSamples = sampleRate * 2 * 3   // ~3s stereo for instant start
+            val nextChunkTargetSamples = sampleRate * 2 * 15   // ~15s stereo per background batch
+
+            val pending = ArrayList<FloatArray>(64)
+            var pendingSamples = 0
+            var totalStereoFrames = 0L
+            var sentFirst = false
+            var aborted = false
+
+            fun flushChunk(finalFlush: Boolean) {
+                if (pendingSamples <= 0 || aborted) return
+                val merged = FloatArray(pendingSamples)
+                var offset = 0
+                for (c in pending) {
+                    c.copyInto(merged, destinationOffset = offset)
+                    offset += c.size
+                }
+                pending.clear()
+                pendingSamples = 0
+                val keepGoing = if (!sentFirst) {
+                    sentFirst = true
+                    onFirstChunk(merged, sampleRate)
+                } else {
+                    onNextChunk(merged)
+                }
+                if (!keepGoing) {
+                    aborted = true
+                }
+                if (finalFlush) {
+                    pending.clear()
+                }
+            }
 
             codec = MediaCodec.createDecoderByType(mime)
             codec.configure(inputFormat, null, null, 0)
@@ -59,9 +127,9 @@ object AndroidAudioDecoder {
             var inputDone = false
             var outputDone = false
 
-            while (!outputDone) {
+            while (!outputDone && !aborted) {
                 if (!inputDone) {
-                    val inIdx = codec.dequeueInputBuffer(10_000L)
+                    val inIdx = codec.dequeueInputBuffer(2_000L)
                     if (inIdx >= 0) {
                         val inBuf = codec.getInputBuffer(inIdx)!!
                         val sampleSize = extractor.readSampleData(inBuf, 0)
@@ -76,7 +144,7 @@ object AndroidAudioDecoder {
                     }
                 }
 
-                val outIdx = codec.dequeueOutputBuffer(bufferInfo, 10_000L)
+                val outIdx = codec.dequeueOutputBuffer(bufferInfo, 2_000L)
                 when {
                     outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         val outFmt = codec.outputFormat
@@ -111,13 +179,18 @@ object AndroidAudioDecoder {
                                         stereo[f * 2 + 1] = shortBuf.get(base + 1) * invScale
                                     }
                                 }
-                                chunks.add(stereo)
-                                totalStereoSamples += stereo.size
+                                pending.add(stereo)
+                                pendingSamples += stereo.size
+                                totalStereoFrames += frameCount.toLong()
                             }
                         }
                         codec.releaseOutputBuffer(outIdx, false)
+                        val target = if (!sentFirst) firstChunkTargetSamples else nextChunkTargetSamples
+                        if (pendingSamples >= target) {
+                            flushChunk(finalFlush = false)
+                        }
                         if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0 ||
-                            (totalStereoSamples / 2L) >= maxFrames
+                            totalStereoFrames >= maxFrames
                         ) {
                             outputDone = true
                         }
@@ -125,18 +198,8 @@ object AndroidAudioDecoder {
                 }
             }
 
-            require(totalStereoSamples > 0) { "Decoded audio stream was empty" }
-            val merged = FloatArray(totalStereoSamples)
-            var offset = 0
-            for (chunk in chunks) {
-                chunk.copyInto(merged, destinationOffset = offset)
-                offset += chunk.size
-            }
-            return DecodedAudioPcm(
-                interleavedStereo = merged,
-                sampleRate = sampleRate,
-                channels = 2,
-            )
+            flushChunk(finalFlush = true)
+            require(sentFirst || aborted) { "Decoded audio stream was empty" }
         } finally {
             try {
                 codec?.stop()

@@ -2,8 +2,10 @@ package dev.vorlie.iotastudio
 
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,10 +23,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -44,6 +50,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -87,7 +95,7 @@ private val ColorSwatches = listOf(
 private val AddableLayerGroups = listOf(
     "Visualizers" to listOf("Bars", "ParticleForm", "Particles", "Shape", "Text", "Image"),
     "Shaders & FX" to listOf("CustomShader", "BlurEffect", "RgbSplitEffect", "MotionBlurEffect", "ShakeEffect", "MirrorEffect"),
-    "Audio" to listOf("SoundKeys"),
+    "Audio" to listOf("AudioProvider", "SoundKeys"),
 )
 
 private val AddableEffectTypes = listOf(
@@ -211,26 +219,86 @@ fun parseSceneSnapshot(jsonText: String): SceneSnapshot {
     return SceneSnapshot(mainIdx, comps)
 }
 
+private fun layerTypeIcon(type: String): ImageVector {
+    return when {
+        type.equals("Bars", ignoreCase = true) || type.contains("Spectrum", ignoreCase = true) ->
+            StudioIcons.LayerSpectrum
+        type.contains("Particle", ignoreCase = true) ->
+            StudioIcons.LayerParticles
+        type.equals("Image", ignoreCase = true) ->
+            StudioIcons.LayerImage
+        type.equals("Shape", ignoreCase = true) ->
+            StudioIcons.LayerShape
+        type.equals("Text", ignoreCase = true) ->
+            StudioIcons.LayerText
+        type.equals("SoundKeys", ignoreCase = true) || type.equals("AudioProvider", ignoreCase = true) ->
+            StudioIcons.LayerAudio
+        type.contains("Shader", ignoreCase = true) || type.endsWith("Effect", ignoreCase = true) ->
+            StudioIcons.LayerShader
+        else ->
+            StudioIcons.LayerShape
+    }
+}
+
+private sealed class InspectorTreeNode(val key: String) {
+    data class CompHeader(
+        val comp: CompSnapshot,
+        val isMain: Boolean,
+    ) : InspectorTreeNode("comp_${comp.index}")
+
+    data class LayerItem(
+        val comp: CompSnapshot,
+        val layer: LayerSnapshot,
+        val layerPos: Int,
+    ) : InspectorTreeNode("layer_${comp.index}_${layer.elemIndex}_${layer.effectIndex}_$layerPos")
+}
+
+private fun buildSceneTree(scene: SceneSnapshot): List<InspectorTreeNode> {
+    if (scene.compositions.isEmpty()) return emptyList()
+    val mainComp = scene.compositions.firstOrNull { it.index == scene.mainCompIndex }
+        ?: scene.compositions.first()
+    val orderedComps = buildList {
+        add(mainComp)
+        scene.compositions
+            .filter { it.index != mainComp.index }
+            .sortedBy { it.index }
+            .forEach { add(it) }
+    }
+    return buildList {
+        orderedComps.forEach { comp ->
+            add(InspectorTreeNode.CompHeader(comp = comp, isMain = comp.index == mainComp.index))
+            comp.layers.forEachIndexed { pos, layer ->
+                add(InspectorTreeNode.LayerItem(comp = comp, layer = layer, layerPos = pos))
+            }
+        }
+    }
+}
+
+private fun initialSelection(scene: SceneSnapshot): Pair<Int, Int> {
+    val comp = scene.compositions.firstOrNull { it.index == scene.mainCompIndex }
+        ?: scene.compositions.firstOrNull()
+        ?: return 0 to 0
+    val firstVisual = comp.layers.indexOfFirst { it.type != "SoundKeys" && it.type != "AudioProvider" }
+    return comp.index to (if (firstVisual >= 0) firstVisual else 0)
+}
+
 @Composable
-fun InspectorPanel(
+fun MobileInspectorOverlay(
     scene: SceneSnapshot,
     onSceneMutated: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var activeTab by remember { mutableIntStateOf(1) } // 0 = Layers, 1 = Properties
-    var addLayerDialogOpen by remember { mutableStateOf(false) }
-    var addEffectTargetElem by remember { mutableStateOf<Int?>(null) }
+    var treeExpanded by remember { mutableStateOf(true) }
+    var selection by remember { mutableStateOf(initialSelection(scene)) }
+    var addLayerTargetComp by remember { mutableStateOf<CompSnapshot?>(null) }
+    var addEffectTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var pendingAssetProp by remember { mutableStateOf<Triple<Int, Int, Pair<Int, String>>?>(null) }
+    var isScrubbingProp by remember { mutableStateOf(false) }
 
-    var selectedCompIdx by remember(scene.compositions.size) {
-        mutableIntStateOf(scene.mainCompIndex.coerceIn(0, (scene.compositions.size - 1).coerceAtLeast(0)))
-    }
-    var selectedLayerPos by remember(selectedCompIdx, scene.compositions.size) {
-        val compLayers = scene.compositions.getOrNull(selectedCompIdx)?.layers.orEmpty()
-        val firstVisual = compLayers.indexOfFirst { it.type != "SoundKeys" && it.type != "AudioProvider" }
-        mutableIntStateOf(if (firstVisual >= 0) firstVisual else 0)
+    BackHandler(enabled = !treeExpanded) {
+        treeExpanded = true
     }
 
     val undoFlags = remember(scene) {
@@ -243,9 +311,11 @@ fun InspectorPanel(
     val canUndo = undoFlags.getOrElse(0) { false }
     val canRedo = undoFlags.getOrElse(1) { false }
 
-    val comp = scene.compositions.getOrNull(selectedCompIdx)
+    val treeNodes = remember(scene) { buildSceneTree(scene) }
+    val comp = scene.compositions.firstOrNull { it.index == selection.first }
+        ?: scene.compositions.firstOrNull()
     val layers = comp?.layers.orEmpty()
-    val safeLayerPos = selectedLayerPos.coerceIn(0, (layers.size - 1).coerceAtLeast(0))
+    val safeLayerPos = selection.second.coerceIn(0, (layers.size - 1).coerceAtLeast(0))
     val activeLayer = layers.getOrNull(safeLayerPos)
 
     val assetPickerLauncher = rememberLauncherForActivityResult(
@@ -273,36 +343,467 @@ fun InspectorPanel(
         }
     }
 
-    if (addLayerDialogOpen && comp != null) {
+    addLayerTargetComp?.let { targetComp ->
         AddLayerDialog(
-            title = "Add Layer to ${comp.name}",
+            title = "Add Layer to ${targetComp.name}",
             groups = AddableLayerGroups,
             onPick = { typeName ->
-                addLayerDialogOpen = false
-                val err = IotaNative.nativeAddLayer(comp.index, typeName)
+                addLayerTargetComp = null
+                val err = IotaNative.nativeAddLayer(targetComp.index, typeName)
                 if (err.isEmpty()) {
-                    selectedLayerPos = comp.layers.size
-                    activeTab = 1
+                    selection = targetComp.index to targetComp.layers.size
+                    treeExpanded = false
                     onSceneMutated()
                 }
             },
-            onDismiss = { addLayerDialogOpen = false }
+            onDismiss = { addLayerTargetComp = null }
         )
     }
 
-    if (addEffectTargetElem != null && comp != null) {
-        val targetElem = addEffectTargetElem!!
+    addEffectTarget?.let { (targetCompIdx, targetElem) ->
         AddLayerDialog(
             title = "Add Inline Effect",
             groups = listOf("Effects" to AddableEffectTypes),
             onPick = { fxType ->
-                addEffectTargetElem = null
-                val err = IotaNative.nativeAddInlineEffect(comp.index, targetElem, fxType)
+                addEffectTarget = null
+                val err = IotaNative.nativeAddInlineEffect(targetCompIdx, targetElem, fxType)
                 if (err.isEmpty()) {
                     onSceneMutated()
                 }
             },
-            onDismiss = { addEffectTargetElem = null }
+            onDismiss = { addEffectTarget = null }
+        )
+    }
+
+    val propsBgAlpha by animateFloatAsState(
+        targetValue = if (isScrubbingProp) 0.14f else 0.78f,
+        label = "mobileInspectorPropsAlpha"
+    )
+    val railBgAlpha by animateFloatAsState(
+        targetValue = if (isScrubbingProp) 0.22f else 0.86f,
+        label = "mobileInspectorRailAlpha"
+    )
+
+    Box(modifier = modifier.fillMaxSize()) {
+        if (treeExpanded) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth(0.76f)
+                        .fillMaxHeight()
+                        .background(Color(0xFF090C13).copy(alpha = 0.85f))
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "SCENE",
+                            color = TextPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.3.sp
+                        )
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Surface(
+                                onClick = {
+                                    if (canUndo && IotaNative.nativeUndo()) onSceneMutated()
+                                },
+                                color = CardBg,
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(1.dp, if (canUndo) Accent.copy(alpha = 0.6f) else PanelBorder)
+                            ) {
+                                Icon(
+                                    imageVector = StudioIcons.Undo,
+                                    contentDescription = "Undo",
+                                    tint = if (canUndo) Accent else TextMuted.copy(alpha = 0.4f),
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp).size(15.dp)
+                                )
+                            }
+
+                            Surface(
+                                onClick = {
+                                    if (canRedo && IotaNative.nativeRedo()) onSceneMutated()
+                                },
+                                color = CardBg,
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(1.dp, if (canRedo) Accent.copy(alpha = 0.6f) else PanelBorder)
+                            ) {
+                                Icon(
+                                    imageVector = StudioIcons.Redo,
+                                    contentDescription = "Redo",
+                                    tint = if (canRedo) Accent else TextMuted.copy(alpha = 0.4f),
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp).size(15.dp)
+                                )
+                            }
+
+                            Surface(
+                                onClick = {
+                                    val newIdx = IotaNative.nativeAddComposition()
+                                    selection = newIdx to 0
+                                    onSceneMutated()
+                                },
+                                color = Accent.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(1.dp, Accent.copy(alpha = 0.6f))
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = StudioIcons.Plus,
+                                        contentDescription = "Add Composition",
+                                        tint = Accent,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                    Text(
+                                        text = "Comp",
+                                        color = Accent,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                onClick = onClose,
+                                color = CardBg,
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(1.dp, PanelBorder)
+                            ) {
+                                Icon(
+                                    imageVector = StudioIcons.Close,
+                                    contentDescription = "Close",
+                                    tint = TextMuted,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp).size(15.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    HorizontalDivider(color = PanelBorder, thickness = 1.dp)
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    SceneTreeList(
+                        treeNodes = treeNodes,
+                        selectedCompIdx = comp?.index ?: -1,
+                        selectedLayerPos = safeLayerPos,
+                        onSelectLayer = { cIdx, lPos ->
+                            selection = cIdx to lPos
+                            treeExpanded = false
+                        },
+                        onAddLayerToComp = { targetComp -> addLayerTargetComp = targetComp },
+                        onAddEffect = { cIdx, elemIdx -> addEffectTarget = cIdx to elemIdx },
+                        onSceneMutated = onSceneMutated,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width(1.dp)
+                        .background(PanelBorder)
+                )
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(Color(0xFF04060A).copy(alpha = 0.35f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onClose
+                        )
+                )
+            }
+        } else {
+            Row(modifier = Modifier.fillMaxSize()) {
+                // Collapsed left icon rail
+                Column(
+                    modifier = Modifier
+                        .width(46.dp)
+                        .fillMaxHeight()
+                        .background(Color(0xFF07090F).copy(alpha = railBgAlpha))
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                ) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        items(items = treeNodes, key = { it.key }) { node ->
+                            when (node) {
+                                is InspectorTreeNode.CompHeader -> {
+                                    val isCurrentComp = comp != null && node.comp.index == comp.index
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(40.dp)
+                                            .clickable { treeExpanded = true },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = StudioIcons.Composition,
+                                            contentDescription = node.comp.name,
+                                            tint = if (isCurrentComp) Accent else TextMuted,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
+                                }
+                                is InspectorTreeNode.LayerItem -> {
+                                    val isSelected = comp != null &&
+                                        node.comp.index == comp.index &&
+                                        node.layerPos == safeLayerPos
+                                    val iconTint = when {
+                                        isSelected -> Color(0xFF04131A)
+                                        node.layer.visible -> TextPrimary
+                                        else -> TextMuted.copy(alpha = 0.35f)
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(40.dp)
+                                            .background(if (isSelected) Accent else Color.Transparent)
+                                            .clickable {
+                                                selection = node.comp.index to node.layerPos
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = layerTypeIcon(node.layer.type),
+                                            contentDescription = node.layer.name,
+                                            tint = iconTint,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width(1.dp)
+                        .background(PanelBorder)
+                )
+
+                // Right properties pane
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(Color(0xFF090C13).copy(alpha = propsBgAlpha))
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            onClick = { treeExpanded = true },
+                            color = CardBg,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, PanelBorder)
+                        ) {
+                            Icon(
+                                imageVector = StudioIcons.ChevronLeft,
+                                contentDescription = "Back to Scene Tree",
+                                tint = TextPrimary,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp).size(15.dp)
+                            )
+                        }
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = activeLayer?.name ?: "Properties",
+                                color = TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (comp != null && activeLayer != null) {
+                                Text(
+                                    text = "${comp.name} • ${activeLayer.type}",
+                                    color = TextMuted,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = {
+                                if (canUndo && IotaNative.nativeUndo()) onSceneMutated()
+                            },
+                            color = CardBg,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, if (canUndo) Accent.copy(alpha = 0.6f) else PanelBorder)
+                        ) {
+                            Icon(
+                                imageVector = StudioIcons.Undo,
+                                contentDescription = "Undo",
+                                tint = if (canUndo) Accent else TextMuted.copy(alpha = 0.4f),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp).size(15.dp)
+                            )
+                        }
+
+                        Surface(
+                            onClick = {
+                                if (canRedo && IotaNative.nativeRedo()) onSceneMutated()
+                            },
+                            color = CardBg,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, if (canRedo) Accent.copy(alpha = 0.6f) else PanelBorder)
+                        ) {
+                            Icon(
+                                imageVector = StudioIcons.Redo,
+                                contentDescription = "Redo",
+                                tint = if (canRedo) Accent else TextMuted.copy(alpha = 0.4f),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp).size(15.dp)
+                            )
+                        }
+
+                        Surface(
+                            onClick = onClose,
+                            color = CardBg,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, PanelBorder)
+                        ) {
+                            Icon(
+                                imageVector = StudioIcons.Close,
+                                contentDescription = "Close",
+                                tint = TextMuted,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp).size(15.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    HorizontalDivider(color = PanelBorder, thickness = 1.dp)
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    LayerPropertiesContent(
+                        comp = comp,
+                        activeLayer = activeLayer,
+                        onImportAsset = { cIdx, elemIdx, fxIdx, propKey ->
+                            pendingAssetProp = Triple(cIdx, elemIdx, fxIdx to propKey)
+                            assetPickerLauncher.launch(arrayOf("*/*"))
+                        },
+                        onSceneMutated = onSceneMutated,
+                        onDragActiveChanged = { isScrubbingProp = it },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun InspectorPanel(
+    scene: SceneSnapshot,
+    onSceneMutated: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    var activeTab by remember { mutableIntStateOf(1) } // 0 = Scene, 1 = Properties
+    var addLayerTargetComp by remember { mutableStateOf<CompSnapshot?>(null) }
+    var addEffectTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var pendingAssetProp by remember { mutableStateOf<Triple<Int, Int, Pair<Int, String>>?>(null) }
+    var selection by remember { mutableStateOf(initialSelection(scene)) }
+
+    val undoFlags = remember(scene) {
+        try {
+            IotaNative.nativeCanUndoRedo()
+        } catch (_: Exception) {
+            booleanArrayOf(false, false, false)
+        }
+    }
+    val canUndo = undoFlags.getOrElse(0) { false }
+    val canRedo = undoFlags.getOrElse(1) { false }
+
+    val treeNodes = remember(scene) { buildSceneTree(scene) }
+    val comp = scene.compositions.firstOrNull { it.index == selection.first }
+        ?: scene.compositions.firstOrNull()
+    val layers = comp?.layers.orEmpty()
+    val safeLayerPos = selection.second.coerceIn(0, (layers.size - 1).coerceAtLeast(0))
+    val activeLayer = layers.getOrNull(safeLayerPos)
+
+    val assetPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        val target = pendingAssetProp
+        pendingAssetProp = null
+        if (uri != null && target != null) {
+            val (cIdx, eIdx, fxKey) = target
+            val (fxIdx, key) = fxKey
+            try {
+                val filename = context.contentResolver.query(
+                    uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                )?.use { cur -> if (cur.moveToFirst()) cur.getString(0) else null } ?: "asset_${System.currentTimeMillis()}"
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                if (bytes != null && bytes.isNotEmpty()) {
+                    val localUri = IotaNative.nativeImportLocalAsset(filename, bytes)
+                    if (localUri.isNotEmpty()) {
+                        IotaNative.nativeSetPropertyString(cIdx, eIdx, fxIdx, key, localUri)
+                        onSceneMutated()
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    addLayerTargetComp?.let { targetComp ->
+        AddLayerDialog(
+            title = "Add Layer to ${targetComp.name}",
+            groups = AddableLayerGroups,
+            onPick = { typeName ->
+                addLayerTargetComp = null
+                val err = IotaNative.nativeAddLayer(targetComp.index, typeName)
+                if (err.isEmpty()) {
+                    selection = targetComp.index to targetComp.layers.size
+                    activeTab = 1
+                    onSceneMutated()
+                }
+            },
+            onDismiss = { addLayerTargetComp = null }
+        )
+    }
+
+    addEffectTarget?.let { (targetCompIdx, targetElem) ->
+        AddLayerDialog(
+            title = "Add Inline Effect",
+            groups = listOf("Effects" to AddableEffectTypes),
+            onPick = { fxType ->
+                addEffectTarget = null
+                val err = IotaNative.nativeAddInlineEffect(targetCompIdx, targetElem, fxType)
+                if (err.isEmpty()) {
+                    onSceneMutated()
+                }
+            },
+            onDismiss = { addEffectTarget = null }
         )
     }
 
@@ -391,12 +892,12 @@ fun InspectorPanel(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Two clean top tabs: Layers | Properties
+            // Two clean top tabs: Scene | Properties
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf("Layers (${layers.size})", "Properties").forEachIndexed { idx, title ->
+                listOf("Scene", "Properties").forEachIndexed { idx, title ->
                     val active = activeTab == idx
                     Surface(
                         onClick = { activeTab = idx },
@@ -419,355 +920,455 @@ fun InspectorPanel(
                 }
             }
 
-            // Composition tabs (when >1 comp)
-            if (scene.compositions.size > 1) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    scene.compositions.forEachIndexed { idx, c ->
-                        val active = idx == selectedCompIdx
-                        Surface(
-                            onClick = {
-                                selectedCompIdx = idx
-                                selectedLayerPos = 0
-                            },
-                            color = if (active) Accent.copy(alpha = 0.18f) else CardBg,
-                            shape = RoundedCornerShape(6.dp),
-                            border = BorderStroke(1.dp, if (active) Accent else PanelBorder)
-                        ) {
-                            Text(
-                                text = c.name,
-                                color = if (active) Accent else TextMuted,
-                                fontSize = 10.sp,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
             Spacer(modifier = Modifier.height(6.dp))
             HorizontalDivider(color = PanelBorder, thickness = 1.dp)
             Spacer(modifier = Modifier.height(6.dp))
 
             if (activeTab == 0) {
-                // TAB 1: LAYERS CRUD
                 Column(modifier = Modifier.fillMaxSize()) {
-                    if (comp != null) {
+                    Surface(
+                        onClick = {
+                            val newIdx = IotaNative.nativeAddComposition()
+                            selection = newIdx to 0
+                            onSceneMutated()
+                        },
+                        color = Accent.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, Accent.copy(alpha = 0.7f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 7.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = StudioIcons.Plus,
+                                contentDescription = null,
+                                tint = Accent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Add Composition",
+                                color = Accent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    SceneTreeList(
+                        treeNodes = treeNodes,
+                        selectedCompIdx = comp?.index ?: -1,
+                        selectedLayerPos = safeLayerPos,
+                        onSelectLayer = { cIdx, lPos ->
+                            selection = cIdx to lPos
+                            activeTab = 1
+                        },
+                        onAddLayerToComp = { targetComp -> addLayerTargetComp = targetComp },
+                        onAddEffect = { cIdx, elemIdx -> addEffectTarget = cIdx to elemIdx },
+                        onSceneMutated = onSceneMutated,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            } else {
+                LayerPropertiesContent(
+                    comp = comp,
+                    activeLayer = activeLayer,
+                    onImportAsset = { cIdx, elemIdx, fxIdx, propKey ->
+                        pendingAssetProp = Triple(cIdx, elemIdx, fxIdx to propKey)
+                        assetPickerLauncher.launch(arrayOf("*/*"))
+                    },
+                    onSceneMutated = onSceneMutated,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SceneTreeList(
+    treeNodes: List<InspectorTreeNode>,
+    selectedCompIdx: Int,
+    selectedLayerPos: Int,
+    onSelectLayer: (compIdx: Int, layerPos: Int) -> Unit,
+    onAddLayerToComp: (CompSnapshot) -> Unit,
+    onAddEffect: (compIdx: Int, elemIdx: Int) -> Unit,
+    onSceneMutated: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (treeNodes.isEmpty()) {
+        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("No compositions in scene", color = TextMuted, fontSize = 12.sp)
+        }
+        return
+    }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        items(items = treeNodes, key = { it.key }) { node ->
+            when (node) {
+                is InspectorTreeNode.CompHeader -> {
+                    val isCurrentComp = node.comp.index == selectedCompIdx
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (isCurrentComp) Accent.copy(alpha = 0.10f) else Color(0xFF131824))
+                            .border(
+                                1.dp,
+                                if (isCurrentComp) Accent.copy(alpha = 0.55f) else PanelBorder,
+                                RoundedCornerShape(8.dp)
+                            )
+                            .padding(horizontal = 9.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = StudioIcons.Composition,
+                                contentDescription = null,
+                                tint = if (isCurrentComp) Accent else TextPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = node.comp.name,
+                                color = if (isCurrentComp) Accent else TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Text(
+                                text = "${node.comp.layers.size}",
+                                color = TextMuted,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp
+                            )
+                        }
+
                         Surface(
-                            onClick = { addLayerDialogOpen = true },
+                            onClick = { onAddLayerToComp(node.comp) },
                             color = Accent.copy(alpha = 0.14f),
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, Accent.copy(alpha = 0.7f)),
-                            modifier = Modifier.fillMaxWidth()
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, Accent.copy(alpha = 0.6f))
                         ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 7.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                             ) {
                                 Icon(
                                     imageVector = StudioIcons.Plus,
-                                    contentDescription = null,
+                                    contentDescription = "Add Layer to ${node.comp.name}",
                                     tint = Accent,
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(11.dp)
                                 )
-                                Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = "Add Layer",
+                                    text = "Layer",
                                     color = Accent,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
                     }
+                }
 
-                    if (comp == null || layers.isEmpty()) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("No layers in composition", color = TextMuted, fontSize = 12.sp)
-                        }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                is InspectorTreeNode.LayerItem -> {
+                    val selected = node.comp.index == selectedCompIdx && node.layerPos == selectedLayerPos
+                    var menuOpen by remember { mutableStateOf(false) }
+                    Surface(
+                        onClick = { onSelectLayer(node.comp.index, node.layerPos) },
+                        color = if (selected) Accent.copy(alpha = 0.14f) else CardBg,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, if (selected) Accent else PanelBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .padding(horizontal = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            itemsIndexed(layers) { idx, layer ->
-                                val selected = idx == safeLayerPos
-                                var menuOpen by remember { mutableStateOf(false) }
-                                Surface(
-                                    onClick = {
-                                        selectedLayerPos = idx
-                                        activeTab = 1
-                                    },
-                                    color = if (selected) Accent.copy(alpha = 0.14f) else CardBg,
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, if (selected) Accent else PanelBorder),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(44.dp)
-                                            .padding(horizontal = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(12.dp)
-                                                    .clip(CircleShape)
-                                                    .background(if (layer.visible) Accent else TextMuted.copy(alpha = 0.3f))
-                                                    .clickable {
-                                                        IotaNative.nativeSetLayerVisible(
-                                                            comp.index,
-                                                            layer.elemIndex,
-                                                            layer.effectIndex,
-                                                            !layer.visible
-                                                        )
-                                                        IotaNative.nativePushUndoSnapshot("Toggle visibility")
-                                                        onSceneMutated()
-                                                    }
-                                            )
-                                            Spacer(modifier = Modifier.width(9.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = layer.name,
-                                                    color = if (layer.visible) TextPrimary else TextMuted,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = layer.type,
-                                                    color = TextMuted,
-                                                    fontSize = 10.sp,
-                                                    maxLines = 1
-                                                )
-                                            }
-                                        }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = layerTypeIcon(node.layer.type),
+                                    contentDescription = null,
+                                    tint = if (node.layer.visible) Accent else TextMuted.copy(alpha = 0.4f),
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = node.layer.name,
+                                        color = if (node.layer.visible) TextPrimary else TextMuted,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = node.layer.type,
+                                        color = TextMuted,
+                                        fontSize = 10.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
 
-                                        Box {
-                                            Surface(
-                                                onClick = { menuOpen = true },
-                                                color = PanelBg,
-                                                shape = RoundedCornerShape(6.dp),
-                                                border = BorderStroke(1.dp, PanelBorder)
-                                            ) {
-                                                Icon(
-                                                    imageVector = StudioIcons.MoreVert,
-                                                    contentDescription = "Layer Actions",
-                                                    tint = TextMuted,
-                                                    modifier = Modifier
-                                                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                                                        .size(15.dp)
-                                                )
-                                            }
-                                            DropdownMenu(
-                                                expanded = menuOpen,
-                                                onDismissRequest = { menuOpen = false },
-                                                containerColor = CardBg
-                                            ) {
-                                                if (layer.elemIndex >= 0 && layer.effectIndex < 0) {
-                                                    DropdownMenuItem(
-                                                        text = { Text("Move Up", color = TextPrimary, fontSize = 12.sp) },
-                                                        onClick = {
-                                                            menuOpen = false
-                                                            IotaNative.nativeMoveLayer(comp.index, layer.elemIndex, -1)
-                                                            onSceneMutated()
-                                                        }
-                                                    )
-                                                    DropdownMenuItem(
-                                                        text = { Text("Move Down", color = TextPrimary, fontSize = 12.sp) },
-                                                        onClick = {
-                                                            menuOpen = false
-                                                            IotaNative.nativeMoveLayer(comp.index, layer.elemIndex, 1)
-                                                            onSceneMutated()
-                                                        }
-                                                    )
-                                                    DropdownMenuItem(
-                                                        text = { Text("Add Effect", color = Accent, fontSize = 12.sp) },
-                                                        onClick = {
-                                                            menuOpen = false
-                                                            addEffectTargetElem = layer.elemIndex
-                                                        }
-                                                    )
-                                                }
-                                                if (layer.elemIndex >= 0) {
-                                                    DropdownMenuItem(
-                                                        text = { Text("Duplicate", color = TextPrimary, fontSize = 12.sp) },
-                                                        onClick = {
-                                                            menuOpen = false
-                                                            IotaNative.nativeDuplicateLayer(comp.index, layer.elemIndex, layer.effectIndex)
-                                                            onSceneMutated()
-                                                        }
-                                                    )
-                                                }
-                                                DropdownMenuItem(
-                                                    text = { Text("Delete", color = Color(0xFFFF6B6B), fontSize = 12.sp) },
-                                                    onClick = {
-                                                        menuOpen = false
-                                                        IotaNative.nativeDeleteLayer(comp.index, layer.elemIndex, layer.effectIndex)
-                                                        onSceneMutated()
-                                                    }
-                                                )
-                                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(11.dp)
+                                        .clip(CircleShape)
+                                        .background(if (node.layer.visible) Accent else TextMuted.copy(alpha = 0.3f))
+                                        .clickable {
+                                            IotaNative.nativeSetLayerVisible(
+                                                node.comp.index,
+                                                node.layer.elemIndex,
+                                                node.layer.effectIndex,
+                                                !node.layer.visible
+                                            )
+                                            IotaNative.nativePushUndoSnapshot("Toggle visibility")
+                                            onSceneMutated()
                                         }
+                                )
+
+                                Box {
+                                    Surface(
+                                        onClick = { menuOpen = true },
+                                        color = PanelBg,
+                                        shape = RoundedCornerShape(6.dp),
+                                        border = BorderStroke(1.dp, PanelBorder)
+                                    ) {
+                                        Icon(
+                                            imageVector = StudioIcons.MoreVert,
+                                            contentDescription = "Layer Actions",
+                                            tint = TextMuted,
+                                            modifier = Modifier
+                                                .padding(horizontal = 5.dp, vertical = 4.dp)
+                                                .size(14.dp)
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = menuOpen,
+                                        onDismissRequest = { menuOpen = false },
+                                        containerColor = CardBg
+                                    ) {
+                                        if (node.layer.elemIndex >= 0 && node.layer.effectIndex < 0) {
+                                            DropdownMenuItem(
+                                                text = { Text("Move Up", color = TextPrimary, fontSize = 12.sp) },
+                                                onClick = {
+                                                    menuOpen = false
+                                                    IotaNative.nativeMoveLayer(node.comp.index, node.layer.elemIndex, -1)
+                                                    onSceneMutated()
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Move Down", color = TextPrimary, fontSize = 12.sp) },
+                                                onClick = {
+                                                    menuOpen = false
+                                                    IotaNative.nativeMoveLayer(node.comp.index, node.layer.elemIndex, 1)
+                                                    onSceneMutated()
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Add Effect", color = Accent, fontSize = 12.sp) },
+                                                onClick = {
+                                                    menuOpen = false
+                                                    onAddEffect(node.comp.index, node.layer.elemIndex)
+                                                }
+                                            )
+                                        }
+                                        if (node.layer.elemIndex >= 0) {
+                                            DropdownMenuItem(
+                                                text = { Text("Duplicate", color = TextPrimary, fontSize = 12.sp) },
+                                                onClick = {
+                                                    menuOpen = false
+                                                    IotaNative.nativeDuplicateLayer(node.comp.index, node.layer.elemIndex, node.layer.effectIndex)
+                                                    onSceneMutated()
+                                                }
+                                            )
+                                        }
+                                        DropdownMenuItem(
+                                            text = { Text("Delete", color = Color(0xFFFF6B6B), fontSize = 12.sp) },
+                                            onClick = {
+                                                menuOpen = false
+                                                IotaNative.nativeDeleteLayer(node.comp.index, node.layer.elemIndex, node.layer.effectIndex)
+                                                onSceneMutated()
+                                            }
+                                        )
                                     }
                                 }
                             }
                         }
                     }
                 }
-            } else {
-                // TAB 2: GROUPED PROPERTIES
-                if (comp == null || activeLayer == null) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("No editable layers", color = TextMuted, fontSize = 12.sp)
-                    }
-                } else {
-                    val groupedProps = remember(activeLayer.props) {
-                        activeLayer.props.groupBy { it.group }
-                    }
-                    val expandedGroups = remember(comp.index, activeLayer.elemIndex, activeLayer.effectIndex) {
-                        mutableStateMapOf<String, Boolean>().apply {
-                            val firstGroup = groupedProps.keys.firstOrNull()
-                            groupedProps.keys.forEach { g ->
-                                put(g, g == firstGroup || g.contains("Shader", ignoreCase = true) || groupedProps.size <= 2)
-                            }
-                        }
-                    }
+            }
+        }
+    }
+}
 
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
+@Composable
+private fun LayerPropertiesContent(
+    comp: CompSnapshot?,
+    activeLayer: LayerSnapshot?,
+    onImportAsset: (compIdx: Int, elemIdx: Int, effectIdx: Int, propKey: String) -> Unit,
+    onSceneMutated: () -> Unit,
+    modifier: Modifier = Modifier,
+    onDragActiveChanged: (Boolean) -> Unit = {},
+) {
+    if (comp == null || activeLayer == null) {
+        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("No editable layers", color = TextMuted, fontSize = 12.sp)
+        }
+        return
+    }
+
+    val groupedProps = remember(activeLayer.props) {
+        activeLayer.props.groupBy { it.group }
+    }
+    val expandedGroups = remember(comp.index, activeLayer.elemIndex, activeLayer.effectIndex) {
+        mutableStateMapOf<String, Boolean>().apply {
+            val firstGroup = groupedProps.keys.firstOrNull()
+            groupedProps.keys.forEach { g ->
+                put(g, g == firstGroup || g.contains("Shader", ignoreCase = true) || groupedProps.size <= 2)
+            }
+        }
+    }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        item(key = "layer_vis_${comp.index}_${activeLayer.elemIndex}_${activeLayer.effectIndex}") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(CardBg)
+                    .border(1.dp, PanelBorder, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = activeLayer.name,
+                        color = TextPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = activeLayer.type,
+                        color = TextMuted,
+                        fontSize = 10.sp,
+                        maxLines = 1
+                    )
+                }
+                Switch(
+                    checked = activeLayer.visible,
+                    onCheckedChange = { checked ->
+                        IotaNative.nativeSetLayerVisible(
+                            comp.index,
+                            activeLayer.elemIndex,
+                            activeLayer.effectIndex,
+                            checked
+                        )
+                        IotaNative.nativePushUndoSnapshot("Toggle visibility")
+                        onSceneMutated()
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color(0xFF04131A),
+                        checkedTrackColor = Accent,
+                        uncheckedTrackColor = PanelBorder
+                    ),
+                    modifier = Modifier.scale(0.76f)
+                )
+            }
+        }
+
+        groupedProps.forEach { (groupName, propsInGroup) ->
+            val isExpanded = expandedGroups[groupName] ?: true
+            item(key = "grp_${comp.index}_${activeLayer.elemIndex}_${activeLayer.effectIndex}_$groupName") {
+                Surface(
+                    onClick = { expandedGroups[groupName] = !isExpanded },
+                    color = Color(0xFF121622),
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(1.dp, PanelBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        item(key = "layer_vis_${comp.index}_${activeLayer.elemIndex}_${activeLayer.effectIndex}") {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(38.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(CardBg)
-                                    .border(1.dp, PanelBorder, RoundedCornerShape(8.dp))
-                                    .padding(horizontal = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text(
-                                        text = activeLayer.name,
-                                        color = TextPrimary,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = activeLayer.type,
-                                        color = TextMuted,
-                                        fontSize = 10.sp,
-                                        maxLines = 1
-                                    )
-                                }
-                                Switch(
-                                    checked = activeLayer.visible,
-                                    onCheckedChange = { checked ->
-                                        IotaNative.nativeSetLayerVisible(
-                                            comp.index,
-                                            activeLayer.elemIndex,
-                                            activeLayer.effectIndex,
-                                            checked
-                                        )
-                                        IotaNative.nativePushUndoSnapshot("Toggle visibility")
-                                        onSceneMutated()
-                                    },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = Color(0xFF04131A),
-                                        checkedTrackColor = Accent,
-                                        uncheckedTrackColor = PanelBorder
-                                    ),
-                                    modifier = Modifier.scale(0.76f)
-                                )
-                            }
-                        }
-
-                        groupedProps.forEach { (groupName, propsInGroup) ->
-                            val isExpanded = expandedGroups[groupName] ?: true
-                            item(key = "grp_${comp.index}_${activeLayer.elemIndex}_${activeLayer.effectIndex}_$groupName") {
-                                Surface(
-                                    onClick = { expandedGroups[groupName] = !isExpanded },
-                                    color = Color(0xFF121622),
-                                    shape = RoundedCornerShape(6.dp),
-                                    border = BorderStroke(1.dp, PanelBorder),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = "${groupName.uppercase()} (${propsInGroup.size})",
-                                            color = TextMuted,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 0.8.sp
-                                        )
-                                        Icon(
-                                            imageVector = if (isExpanded) StudioIcons.ChevronDown else StudioIcons.ChevronRight,
-                                            contentDescription = null,
-                                            tint = Accent,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (isExpanded) {
-                                itemsIndexed(
-                                    items = propsInGroup,
-                                    key = { _, p -> "${comp.index}_${activeLayer.elemIndex}_${activeLayer.effectIndex}_${p.key}" }
-                                ) { _, prop ->
-                                    PropertyRow(
-                                        compIdx = comp.index,
-                                        elemIdx = activeLayer.elemIndex,
-                                        effectIdx = activeLayer.effectIndex,
-                                        prop = prop,
-                                        onImportAsset = {
-                                            pendingAssetProp = Triple(
-                                                comp.index,
-                                                activeLayer.elemIndex,
-                                                activeLayer.effectIndex to prop.key
-                                            )
-                                            assetPickerLauncher.launch(arrayOf("*/*"))
-                                        },
-                                        onCommitted = {
-                                            IotaNative.nativePushUndoSnapshot("Edit ${prop.label}")
-                                            onSceneMutated()
-                                        }
-                                    )
-                                }
-                            }
-                        }
+                        Text(
+                            text = "${groupName.uppercase()} (${propsInGroup.size})",
+                            color = TextMuted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp
+                        )
+                        Icon(
+                            imageVector = if (isExpanded) StudioIcons.ChevronDown else StudioIcons.ChevronRight,
+                            contentDescription = null,
+                            tint = Accent,
+                            modifier = Modifier.size(14.dp)
+                        )
                     }
+                }
+            }
+
+            if (isExpanded) {
+                itemsIndexed(
+                    items = propsInGroup,
+                    key = { _, p -> "${comp.index}_${activeLayer.elemIndex}_${activeLayer.effectIndex}_${p.key}" }
+                ) { _, prop ->
+                    PropertyRow(
+                        compIdx = comp.index,
+                        elemIdx = activeLayer.elemIndex,
+                        effectIdx = activeLayer.effectIndex,
+                        prop = prop,
+                        onImportAsset = {
+                            onImportAsset(comp.index, activeLayer.elemIndex, activeLayer.effectIndex, prop.key)
+                        },
+                        onCommitted = {
+                            IotaNative.nativePushUndoSnapshot("Edit ${prop.label}")
+                            onSceneMutated()
+                        },
+                        onDragActiveChanged = onDragActiveChanged
+                    )
                 }
             }
         }
@@ -797,7 +1398,14 @@ private fun AddLayerDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(title, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(title, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Pick an element type to insert as a layer",
+                            color = TextMuted,
+                            fontSize = 10.sp
+                        )
+                    }
                     Surface(
                         onClick = onDismiss,
                         color = CardBg,
@@ -867,6 +1475,7 @@ private fun ScrubNumberBar(
     onValueChanged: (Float) -> Unit,
     onValueCommitted: () -> Unit,
     modifier: Modifier = Modifier,
+    onDragActiveChanged: (Boolean) -> Unit = {},
 ) {
     val lo = min
     val hi = if (max > min) max else min + 1f
@@ -875,6 +1484,13 @@ private fun ScrubNumberBar(
     var isDragging by remember { mutableStateOf(false) }
     val latestValue = remember { mutableFloatStateOf(value) }
     latestValue.floatValue = value
+    val currentLo by rememberUpdatedState(lo)
+    val currentHi by rememberUpdatedState(hi)
+    val currentSpan by rememberUpdatedState(span)
+    val currentInitial by rememberUpdatedState(initialValue)
+    val currentOnValueChanged by rememberUpdatedState(onValueChanged)
+    val currentOnValueCommitted by rememberUpdatedState(onValueCommitted)
+    val currentOnDragActiveChanged by rememberUpdatedState(onDragActiveChanged)
 
     val fraction = ((value - lo) / span).coerceIn(0f, 1f)
 
@@ -888,8 +1504,9 @@ private fun ScrubNumberBar(
         Surface(
             onClick = {
                 val next = (latestValue.floatValue - step).coerceIn(lo, hi)
-                onValueChanged(next)
-                onValueCommitted()
+                latestValue.floatValue = next
+                currentOnValueChanged(next)
+                currentOnValueCommitted()
             },
             color = CardBg,
             shape = RoundedCornerShape(7.dp),
@@ -918,31 +1535,45 @@ private fun ScrubNumberBar(
                     shape = RoundedCornerShape(7.dp)
                 )
                 .onSizeChanged { barWidthPx = it.width.coerceAtLeast(1) }
-                .pointerInput(lo, hi, initialValue) {
+                .pointerInput(Unit) {
                     detectTapGestures(
+                        onTap = { pos ->
+                            val frac = (pos.x / barWidthPx.toFloat()).coerceIn(0f, 1f)
+                            val jumped = (currentLo + frac * currentSpan).coerceIn(currentLo, currentHi)
+                            latestValue.floatValue = jumped
+                            currentOnValueChanged(jumped)
+                            currentOnValueCommitted()
+                        },
                         onDoubleTap = {
-                            val reset = initialValue.coerceIn(lo, hi)
-                            onValueChanged(reset)
-                            onValueCommitted()
+                            val reset = currentInitial.coerceIn(currentLo, currentHi)
+                            latestValue.floatValue = reset
+                            currentOnValueChanged(reset)
+                            currentOnValueCommitted()
                         }
                     )
                 }
-                .pointerInput(lo, hi) {
+                .pointerInput(Unit) {
                     detectHorizontalDragGestures(
-                        onDragStart = { isDragging = true },
+                        onDragStart = {
+                            isDragging = true
+                            currentOnDragActiveChanged(true)
+                        },
                         onDragEnd = {
                             isDragging = false
-                            onValueCommitted()
+                            currentOnDragActiveChanged(false)
+                            currentOnValueCommitted()
                         },
                         onDragCancel = {
                             isDragging = false
-                            onValueCommitted()
+                            currentOnDragActiveChanged(false)
+                            currentOnValueCommitted()
                         },
                         onHorizontalDrag = { change, dragAmount ->
                             change.consume()
                             val deltaNorm = dragAmount / barWidthPx.toFloat()
-                            val next = (latestValue.floatValue + deltaNorm * span).coerceIn(lo, hi)
-                            onValueChanged(next)
+                            val next = (latestValue.floatValue + deltaNorm * currentSpan).coerceIn(currentLo, currentHi)
+                            latestValue.floatValue = next
+                            currentOnValueChanged(next)
                         }
                     )
                 }
@@ -990,8 +1621,9 @@ private fun ScrubNumberBar(
         Surface(
             onClick = {
                 val next = (latestValue.floatValue + step).coerceIn(lo, hi)
-                onValueChanged(next)
-                onValueCommitted()
+                latestValue.floatValue = next
+                currentOnValueChanged(next)
+                currentOnValueCommitted()
             },
             color = CardBg,
             shape = RoundedCornerShape(7.dp),
@@ -1018,6 +1650,7 @@ private fun PropertyRow(
     prop: PropSnapshot,
     onImportAsset: () -> Unit,
     onCommitted: () -> Unit,
+    onDragActiveChanged: (Boolean) -> Unit = {},
 ) {
     when (prop.kind) {
         "float" -> {
@@ -1037,7 +1670,8 @@ private fun PropertyRow(
                     localVal = v
                     IotaNative.nativeSetPropertyFloat(compIdx, elemIdx, effectIdx, prop.key, v)
                 },
-                onValueCommitted = onCommitted
+                onValueCommitted = onCommitted,
+                onDragActiveChanged = onDragActiveChanged
             )
         }
 
@@ -1070,7 +1704,8 @@ private fun PropertyRow(
                         localBase = v
                         IotaNative.nativeSetPropertyMVar(compIdx, elemIdx, effectIdx, prop.key, v, localMode, localAmt)
                     },
-                    onValueCommitted = onCommitted
+                    onValueCommitted = onCommitted,
+                    onDragActiveChanged = onDragActiveChanged
                 )
 
                 // Compact Audio Binding chips
@@ -1120,7 +1755,8 @@ private fun PropertyRow(
                             localAmt = v
                             IotaNative.nativeSetPropertyMVar(compIdx, elemIdx, effectIdx, prop.key, localBase, localMode, v)
                         },
-                        onValueCommitted = onCommitted
+                        onValueCommitted = onCommitted,
+                        onDragActiveChanged = onDragActiveChanged
                     )
                 }
             }
@@ -1155,7 +1791,8 @@ private fun PropertyRow(
                         lx = v
                         IotaNative.nativeSetPropertyVec2(compIdx, elemIdx, effectIdx, prop.key, v, ly)
                     },
-                    onValueCommitted = onCommitted
+                    onValueCommitted = onCommitted,
+                    onDragActiveChanged = onDragActiveChanged
                 )
                 ScrubNumberBar(
                     label = "Y",
@@ -1169,7 +1806,8 @@ private fun PropertyRow(
                         ly = v
                         IotaNative.nativeSetPropertyVec2(compIdx, elemIdx, effectIdx, prop.key, lx, v)
                     },
-                    onValueCommitted = onCommitted
+                    onValueCommitted = onCommitted,
+                    onDragActiveChanged = onDragActiveChanged
                 )
             }
         }
@@ -1190,7 +1828,8 @@ private fun PropertyRow(
                     localVal = v
                     IotaNative.nativeSetPropertyInt(compIdx, elemIdx, effectIdx, prop.key, v.roundToInt())
                 },
-                onValueCommitted = onCommitted
+                onValueCommitted = onCommitted,
+                onDragActiveChanged = onDragActiveChanged
             )
         }
 
@@ -1488,19 +2127,23 @@ private fun PropertyRow(
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         ScrubNumberBar("R", r.toFloat(), r.toFloat(), 0f, 255f, 4f, "$r",
                             onValueChanged = { v -> setRgbaChannel(v.roundToInt(), g, b, a) },
-                            onValueCommitted = onCommitted
+                            onValueCommitted = onCommitted,
+                            onDragActiveChanged = onDragActiveChanged
                         )
                         ScrubNumberBar("G", g.toFloat(), g.toFloat(), 0f, 255f, 4f, "$g",
                             onValueChanged = { v -> setRgbaChannel(r, v.roundToInt(), b, a) },
-                            onValueCommitted = onCommitted
+                            onValueCommitted = onCommitted,
+                            onDragActiveChanged = onDragActiveChanged
                         )
                         ScrubNumberBar("B", b.toFloat(), b.toFloat(), 0f, 255f, 4f, "$b",
                             onValueChanged = { v -> setRgbaChannel(r, g, v.roundToInt(), a) },
-                            onValueCommitted = onCommitted
+                            onValueCommitted = onCommitted,
+                            onDragActiveChanged = onDragActiveChanged
                         )
                         ScrubNumberBar("A", a.toFloat(), a.toFloat(), 0f, 255f, 4f, "$a",
                             onValueChanged = { v -> setRgbaChannel(r, g, b, v.roundToInt()) },
-                            onValueCommitted = onCommitted
+                            onValueCommitted = onCommitted,
+                            onDragActiveChanged = onDragActiveChanged
                         )
                     }
                 }

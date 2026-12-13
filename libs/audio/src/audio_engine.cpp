@@ -269,6 +269,38 @@ bool AudioEngine::loadTrack(AudioTrackData track, std::string* /*outError*/) {
   return true;
 }
 
+bool AudioEngine::appendStereoPcmChunk(const float* interleavedStereo,
+                                       size_t numStereoSamples,
+                                       uint64_t expectedTrackRevision) {
+  if (!interleavedStereo || numStereoSamples < 2) {
+    return false;
+  }
+  const size_t frameCount = numStereoSamples / 2u;
+  const size_t alignedSamples = frameCount * 2u;
+
+  std::lock_guard<std::mutex> lock(impl_->trackMutex);
+  if (!impl_->hasTrackData ||
+      impl_->trackRevision.load(std::memory_order_acquire) != expectedTrackRevision) {
+    return false;
+  }
+
+  const size_t oldMonoSize = impl_->track.monoPcm.size();
+  impl_->track.interleavedPcm.insert(
+      impl_->track.interleavedPcm.end(), interleavedStereo, interleavedStereo + alignedSamples);
+  impl_->track.monoPcm.resize(oldMonoSize + frameCount);
+  for (size_t i = 0; i < frameCount; ++i) {
+    const float l = interleavedStereo[i * 2u];
+    const float r = interleavedStereo[i * 2u + 1u];
+    impl_->track.monoPcm[oldMonoSize + i] = (l + r) * 0.5f;
+  }
+
+  const int sr = std::max(8000, impl_->track.sampleRate);
+  impl_->track.durationSec =
+      static_cast<double>(impl_->track.monoPcm.size()) / static_cast<double>(sr);
+  impl_->totalFrames.store(impl_->track.monoPcm.size(), std::memory_order_release);
+  return true;
+}
+
 void AudioEngine::unload() {
   impl_->playing.store(false, std::memory_order_release);
   std::lock_guard<std::mutex> lock(impl_->trackMutex);
