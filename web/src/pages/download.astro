@@ -17,7 +17,7 @@ const baseDl = `${SITE.releasesUrl}/download/${tag}`;
           <div class="font-mono text-xs uppercase tracking-wider text-cyan-300">Releases</div>
           <h1 class="mt-2 text-3xl font-bold tracking-tight text-white sm:text-4xl">Download Iota Studio</h1>
           <p class="mt-2 max-w-2xl text-sm text-slate-300 sm:text-base">
-            Latest builds fetched directly from GitHub Releases for Windows 10/11 (x64) and Linux (x86_64), or{' '}
+            Latest builds fetched directly from GitHub Releases for Windows 10/11 (x64), Linux (x86_64), and Android 8+ (ARM64), or{' '}
             <a href={withBase('/studio/')} class="font-medium text-cyan-300 hover:underline">
               try Iota Studio directly in your browser (WebAssembly + WebGL2) →
             </a>
@@ -57,9 +57,16 @@ const baseDl = `${SITE.releasesUrl}/download/${tag}`;
           >
             Linux (x86_64)
           </button>
+          <button
+            id="tab-android"
+            type="button"
+            class="rounded-lg px-4 py-2 text-sm font-medium transition"
+          >
+            Android (ARM64)
+          </button>
         </div>
 
-        <div class="inline-flex rounded-xl border border-slate-800 bg-slate-900/80 p-1" role="group" aria-label="Edition">
+        <div id="edition-group" class="inline-flex rounded-xl border border-slate-800 bg-slate-900/80 p-1" role="group" aria-label="Edition">
           <button
             id="ed-standard"
             type="button"
@@ -195,6 +202,51 @@ cd iota-studio/packaging/arch &amp;&amp; makepkg -si</code></pre>
       </div>
     </div>
 
+    <!-- Android Panel -->
+    <div id="panel-android" class="hidden space-y-6">
+      <div class="grid gap-5 lg:grid-cols-[1.35fr_1fr]">
+        <div class="rounded-2xl border border-slate-800 bg-[#0d121c] p-6">
+          <div class="flex items-center justify-between gap-2">
+            <span class="rounded-md bg-cyan-500/15 px-2.5 py-1 font-mono text-xs text-cyan-300">
+              Signed APK · Android 8+ (arm64-v8a)
+            </span>
+            <span id="android-asset-size" class="font-mono text-xs text-slate-400"></span>
+          </div>
+          <h2 id="android-asset-title" class="mt-4 text-xl font-bold text-white">IotaStudio-v{ver}-android-arm64.apk</h2>
+          <p class="mt-2 text-sm text-slate-300">
+            Native C++20 / OpenGL ES 3.00 visualizer studio with Jetpack Compose UI, collapsible-rail &amp; bottom-drawer touch inspector, progressive audio streaming, and hardware MediaCodec MP4 export.
+          </p>
+          <div class="mt-6 flex flex-wrap items-center gap-3">
+            <a
+              id="android-dl-btn"
+              href={`${baseDl}/IotaStudio-v${ver}-android-arm64.apk`}
+              class="inline-flex items-center gap-2 rounded-xl bg-cyan-400 px-5 py-2.5 text-sm font-semibold text-slate-950 hover:bg-cyan-300"
+            >
+              Download Android APK
+            </a>
+            <a
+              href={`${SITE.releasesUrl}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-medium text-slate-200 hover:border-slate-500"
+            >
+              All Releases
+            </a>
+          </div>
+        </div>
+
+        <div class="rounded-2xl border border-slate-800 bg-slate-900/45 p-6 text-sm">
+          <h3 class="font-semibold text-white">Notes for Android</h3>
+          <ul class="mt-3 space-y-2 text-xs leading-relaxed text-slate-300">
+            <li>• Requires Android 8.0+ (API 26+) on a 64-bit ARM (<code class="font-mono text-slate-200">arm64-v8a</code>) phone or tablet.</li>
+            <li>• Sideload the signed APK and allow installation from your browser or file manager when prompted.</li>
+            <li>• Switch between <strong class="text-white">Overlay (Rail)</strong> and <strong class="text-white">Bottom Drawer</strong> in <em>Settings → Interface</em>; tablets &amp; landscape use a docked side panel.</li>
+            <li>• Offline video export uses hardware <code class="font-mono text-slate-200">MediaCodec</code> H.264/H.265 + AAC and saves directly to <code class="font-mono text-slate-200">Movies/Iota Studio/</code>.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
     <!-- Backup Warning -->
     <div class="mt-8 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-5 text-sm text-amber-100">
       <div class="font-semibold text-amber-200">Avee Player Template Compatibility Note</div>
@@ -212,16 +264,20 @@ cd iota-studio/packaging/arch &amp;&amp; makepkg -si</code></pre>
 
   <script is:inline define:vars={{ apiLatestUrl: SITE.apiLatestUrl, fallbackVersion: SITE.fallbackVersion, releasesUrl: SITE.releasesUrl }}>
     (function () {
-      var os = /Win/i.test((navigator.userAgentData && navigator.userAgentData.platform) || navigator.userAgent) ? 'windows' : 'linux';
+      var ua = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.userAgent || '';
+      var os = /Android/i.test(ua) ? 'android' : (/Win/i.test(ua) ? 'windows' : 'linux');
       var edition = 'standard';
       var releaseData = null;
 
       var tabWin = document.getElementById('tab-windows');
       var tabLin = document.getElementById('tab-linux');
+      var tabAnd = document.getElementById('tab-android');
+      var editionGroup = document.getElementById('edition-group');
       var edStd = document.getElementById('ed-standard');
       var edMcp = document.getElementById('ed-mcp');
       var panelWin = document.getElementById('panel-windows');
       var panelLin = document.getElementById('panel-linux');
+      var panelAnd = document.getElementById('panel-android');
 
       function styleSeg(btn, active) {
         if (!btn) return;
@@ -245,11 +301,14 @@ cd iota-studio/packaging/arch &amp;&amp; makepkg -si</code></pre>
       function render() {
         styleSeg(tabWin, os === 'windows');
         styleSeg(tabLin, os === 'linux');
+        styleSeg(tabAnd, os === 'android');
         styleSeg(edStd, edition === 'standard');
         styleSeg(edMcp, edition === 'mcp');
 
+        if (editionGroup) editionGroup.classList.toggle('hidden', os === 'android');
         if (panelWin) panelWin.classList.toggle('hidden', os !== 'windows');
         if (panelLin) panelLin.classList.toggle('hidden', os !== 'linux');
+        if (panelAnd) panelAnd.classList.toggle('hidden', os !== 'android');
 
         var tag = (releaseData && releaseData.tag_name) || ('v' + fallbackVersion);
         var ver = tag.replace(/^v/, '');
@@ -325,10 +384,23 @@ cd iota-studio/packaging/arch &amp;&amp; makepkg -si</code></pre>
             ? 'git clone https://github.com/vorlie/iota-studio.git\ncd iota-studio/packaging/arch && IOTA_BUILD_MCP=ON makepkg -si'
             : 'git clone https://github.com/vorlie/iota-studio.git\ncd iota-studio/packaging/arch && makepkg -si';
         }
+
+        // Android APK
+        var apkName = 'IotaStudio-v' + ver + '-android-arm64.apk';
+        var apkAsset = findAsset(assets, function (n) {
+          return /-android-arm64\.apk$/i.test(n) || /\.apk$/i.test(n);
+        });
+        var andTitle = document.getElementById('android-asset-title');
+        var andBtn = document.getElementById('android-dl-btn');
+        var andSize = document.getElementById('android-asset-size');
+        if (andTitle) andTitle.textContent = apkAsset ? apkAsset.name : apkName;
+        if (andBtn) andBtn.href = apkAsset ? apkAsset.browser_download_url : (dlBase + '/' + apkName);
+        if (andSize) andSize.textContent = apkAsset ? formatBytes(apkAsset.size) : '';
       }
 
       if (tabWin) tabWin.addEventListener('click', function () { os = 'windows'; render(); });
       if (tabLin) tabLin.addEventListener('click', function () { os = 'linux'; render(); });
+      if (tabAnd) tabAnd.addEventListener('click', function () { os = 'android'; render(); });
       if (edStd) edStd.addEventListener('click', function () { edition = 'standard'; render(); });
       if (edMcp) edMcp.addEventListener('click', function () { edition = 'mcp'; render(); });
 

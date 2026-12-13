@@ -2,7 +2,7 @@ export const SITE = {
   name: 'Iota Studio',
   tagline: 'Cross-Platform Audio-Reactive Visualizer Studio',
   description:
-    'Native C++20 desktop application and OpenGL 4.5 engine for designing, previewing, and exporting audio-reactive music visualizers on Windows and Linux.',
+    'Native C++20 studio, OpenGL 4.5 / GLES 3.0 / WebGL2 engine for designing, previewing, and exporting audio-reactive music visualizers on Windows, Linux, Android, and WebAssembly.',
   repoOwner: 'vorlie',
   repoName: 'iota-studio',
   repoUrl: 'https://github.com/vorlie/iota-studio',
@@ -11,7 +11,7 @@ export const SITE = {
   apiLatestUrl: 'https://api.github.com/repos/vorlie/iota-studio/releases/latest',
   templatesCatalogUrl: 'https://vorlie.github.io/iota-studio-templates/index.json',
   templatesRepoUrl: 'https://github.com/vorlie/iota-studio-templates',
-  fallbackVersion: '2.3.0',
+  fallbackVersion: '2.6.0',
 };
 
 export interface NavItem {

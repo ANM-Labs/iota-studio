@@ -5,7 +5,7 @@
 <h1 align="center">Iota Studio</h1>
 
 <p align="center">
-  Cross-platform C++20 desktop studio, OpenGL 4.5 / WebGL2 engine, and Dear ImGui workspace for designing, previewing, and exporting audio-reactive music visualizers on <strong>Windows</strong>, <strong>Linux</strong>, and in the <strong>browser via WebAssembly</strong>.
+  Cross-platform C++20 studio, OpenGL 4.5 / GLES 3.0 / WebGL2 engine, and Dear ImGui / Jetpack Compose workspace for designing, previewing, and exporting audio-reactive music visualizers on <strong>Windows</strong>, <strong>Linux</strong>, <strong>Android (ARM64)</strong>, and in the <strong>browser via WebAssembly</strong>.
 </p>
 
 <p align="center">
@@ -34,13 +34,15 @@ Iota Studio is built as an **After Effects–style compositing and motion-design
 - **Native FFmpeg Video Layers & Analytic 2D Vector Shapes** — Hardware-accelerated planar YUV video playback (`Video`) and analytic SDF vector primitives (`Shape` with gradients, aligned strokes, Trim Paths & dashes) alongside unified layer masking.
 - **Expanded Performance Overlay (`F3`)** — Switchable Compact/Detailed HUD with 120-frame sparkline, 1% low FPS, stacked `DSP/Scene/UI/GPU` pipeline bar, RAM/CPU telemetry, and live GPU/VRAM monitoring.
 - **Docking Workspace & Project Tools** — Project & Asset Browser with virtual bins, Pre-Compose (`Ctrl+Shift+C`), Project Templates, snapshot Undo/Redo, searchable `F1` Docs, and `.iota` / `.viz` / `.json` portability.
-- **Hardware GPU Video Export (Desktop)** — Deterministic fixed-timestep MP4 rendering (H.264/H.265 + AAC) of any selected composition via FFmpeg with auto-detected `NVIDIA NVENC`, `Linux VA-API`, `AMD AMF`, `Intel Quick Sync`, or CPU `x264`/`x265`.
+- **Hardware GPU Video Export (Desktop & Android)** — Deterministic fixed-timestep MP4 rendering (H.264/H.265 + AAC) of any selected composition via FFmpeg (`NVIDIA NVENC`, `Linux VA-API`, `AMD AMF`, `Intel Quick Sync`, or CPU `x264`/`x265`) on desktop and zero-copy `MediaCodec` GPU encoding on Android.
+- **Android App (ARM64, Android 8+)** — Native OpenGL ES 3.00 renderer with Jetpack Compose UI, switchable **Overlay (Rail)** and **Bottom Drawer** portrait phone layouts + tablet side panel, unified Composition → Layers tree, `AudioProvider` / `SoundKeys` editing, progressive audio streaming, and offline MP4 export (`apps/android/`).
 - **Browser Web Studio & Opt-In MCP Bridge** — Run Studio live at [vorlie.github.io/iota-studio/studio](https://vorlie.github.io/iota-studio/studio/) with `AudioContext` decoding and IndexedDB persistence, or enable `IOTA_BUILD_MCP=ON` for full AI co-creation via `iota_mcp` (including multi-comp nesting, inline effects, rigging, and target-comp rendering — see [docs/MCP.md](docs/MCP.md)).
 
 ## Try or Download
 
-- **Browser (No install):** Launch [Iota Studio Web Edition](https://vorlie.github.io/iota-studio/studio/) in any WebGL2 browser (drag & drop audio, `.iota`/`.viz` projects, images, fonts, or `.glsl` files; offline MP4 export requires desktop).
+- **Browser (No install):** Launch [Iota Studio Web Edition](https://vorlie.github.io/iota-studio/studio/) in any WebGL2 browser (drag & drop audio, `.iota`/`.viz` projects, images, fonts, or `.glsl` files; offline MP4 export requires desktop or Android).
 - **Windows x64 & Linux x86_64:** Grab the latest Inno Setup `.exe` installer, portable `.AppImage`, or `.tar.gz` from [GitHub Releases](https://github.com/vorlie/iota-studio/releases/latest) or the [Download page](https://vorlie.github.io/iota-studio/download/).
+- **Android 8+ (ARM64):** Download the signed `IotaStudio-v*-android-arm64.apk` from [GitHub Releases](https://github.com/vorlie/iota-studio/releases/latest) or the **Android (ARM64)** tab on the [Download page](https://vorlie.github.io/iota-studio/download/).
 - **Arch Linux:** Build cleanly using [packaging/arch/PKGBUILD](packaging/arch/PKGBUILD):
   ```bash
   git clone https://github.com/vorlie/iota-studio.git
@@ -83,10 +85,16 @@ cmake --preset wasm-emscripten-release
 cmake --build --preset wasm-emscripten-release --target iota_studio
 ```
 
+**Android (ARM64, NDK r27c + Gradle):**
+```bash
+cd apps/android
+./gradlew assembleDebug --max-workers=4 -PIOTA_ABIS=arm64-v8a
+```
+
 ## Repository Layout
 
 ```text
-├── apps/        # iota_studio desktop/Wasm editor & opt-in iota_mcp stdio server
+├── apps/        # iota_studio desktop/Wasm editor, opt-in iota_mcp stdio server & apps/android/ (Kotlin + JNI)
 ├── libs/        # core, model, preset_io, dsp, audio, rhi, rhi_gl45, rhi_webgl2, engine, export, discord, mcp
 ├── assets/      # Application icons, bundled fonts (Wasm), and starter templates
 ├── installer/   # Windows Inno Setup 6 scripts & build_installer.ps1

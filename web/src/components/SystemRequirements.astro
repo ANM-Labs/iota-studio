@@ -20,7 +20,7 @@ interface TierSpec {
 }
 
 interface PlatformReq {
-  id: 'windows' | 'linux' | 'web';
+  id: 'windows' | 'linux' | 'android' | 'web';
   label: string;
   minimum: TierSpec;
   recommended: TierSpec;
@@ -107,6 +107,40 @@ const platforms: PlatformReq[] = [
         {
           label: 'Additional Notes:',
           value: 'ffmpeg / ffprobe on PATH with VA-API (/dev/dri/renderD*) or NVIDIA NVENC for hardware MP4 export.',
+        },
+      ],
+    },
+  },
+  {
+    id: 'android',
+    label: 'Android',
+    minimum: {
+      tier: 'Minimum',
+      target: '480p–720p @ 30–60 FPS · GLES 3.0',
+      rows: [
+        { label: 'OS:', value: 'Android 8.0 Oreo (API 26) or newer' },
+        { label: 'Architecture:', value: '64-bit ARM (arm64-v8a)' },
+        { label: 'Memory:', value: '3 GB RAM' },
+        { label: 'Graphics:', value: 'OpenGL ES 3.0+ GPU' },
+        { label: 'Storage:', value: '60 MB available space' },
+        {
+          label: 'Additional Notes:',
+          value: 'Enable Fast SDR Mode or 480p preset in Settings on entry-level GPUs.',
+        },
+      ],
+    },
+    recommended: {
+      tier: 'Recommended',
+      target: '720p–1080p @ 60 FPS · Hardware MP4 Export',
+      rows: [
+        { label: 'OS:', value: 'Android 12+ (phones & tablets)' },
+        { label: 'Architecture:', value: 'Modern arm64-v8a SoC' },
+        { label: 'Memory:', value: '6+ GB RAM' },
+        { label: 'Graphics:', value: 'OpenGL ES 3.2+ GPU (Mali-G68+ / Adreno 650+ or newer)' },
+        { label: 'Storage:', value: '200 MB+ available space (plus room for exported MP4s)' },
+        {
+          label: 'Additional Notes:',
+          value: 'Supports hardware H.264/H.265 MediaCodec MP4 export, Overlay (Rail) & Bottom Drawer phone layouts, and tablet side panel.',
         },
       ],
     },
@@ -245,7 +279,9 @@ const platforms: PlatformReq[] = [
 <script is:inline>
   (function () {
     var ua = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.userAgent || '';
-    var defaultTab = /Linux/i.test(ua) && !/Android/i.test(ua) ? 'linux' : 'windows';
+    var defaultTab = /Android/i.test(ua)
+      ? 'android'
+      : (/Linux/i.test(ua) ? 'linux' : 'windows');
 
     document.querySelectorAll('[data-sysreq-root]').forEach(function (root) {
       if (root.dataset.sysreqInit === '1') return;

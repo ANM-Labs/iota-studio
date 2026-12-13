@@ -32,8 +32,8 @@ const pillars = [
   },
   {
     title: 'Cross-Platform & GPU Export',
-    badge: 'Windows & Linux',
-    body: 'Native C++20 desktop workflow with deterministic fixed-timestep MP4 export of any composition (H.264/H.265 + AAC) via NVENC, VA-API, AMF, QSV, or x264/x265.',
+    badge: 'Desktop & Android',
+    body: 'Native C++20 desktop and Android workflow with deterministic fixed-timestep MP4 export (H.264/H.265 + AAC) via NVENC, VA-API, AMF, QSV, MediaCodec, or x264/x265.',
   },
 ];
 ---
@@ -44,7 +44,7 @@ const pillars = [
       <div>
         <div class="inline-flex items-center gap-2 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1 text-xs font-medium text-cyan-300">
           <span class="h-1.5 w-1.5 rounded-full bg-cyan-400"></span>
-          <span>Windows 10/11 &amp; Linux (X11 / Wayland)</span>
+          <span>Windows · Linux · Android (ARM64)</span>
           <span class="font-mono text-cyan-200" id="hero-version-tag">· v{SITE.fallbackVersion}</span>
         </div>
 
@@ -70,7 +70,7 @@ const pillars = [
             href={withBase('/download/')}
             class="inline-flex items-center rounded-xl border border-slate-700 bg-slate-900/70 px-4 py-2.5 text-sm font-medium text-slate-100 transition hover:border-slate-500 hover:bg-slate-800"
           >
-            Download Desktop
+            Download
           </a>
           <a
             href={withBase('/docs/')}
@@ -143,12 +143,12 @@ const pillars = [
       <div class="grid gap-8 lg:grid-cols-2">
         <div class="rounded-2xl border border-slate-800 bg-[#0d121c] p-6">
           <div class="font-mono text-xs uppercase tracking-wider text-cyan-300">Cross-Platform Native Parity</div>
-          <h2 class="mt-2 text-xl font-bold text-white">Built natively for both Windows and Linux</h2>
+          <h2 class="mt-2 text-xl font-bold text-white">Built natively for Windows, Linux, and Android</h2>
           <p class="mt-2 text-sm text-slate-300">
             Projects (<code class="font-mono text-cyan-200">.iota</code>, <code class="font-mono text-cyan-200">.viz</code>,{' '}
-            <code class="font-mono text-cyan-200">.json</code>) share locale-independent serialization and portable audio path resolution across OS boundaries.
+            <code class="font-mono text-cyan-200">.json</code>) share locale-independent serialization and portable audio path resolution across desktop and mobile.
           </p>
-          <div class="mt-5 grid grid-cols-2 gap-3 text-xs">
+          <div class="mt-5 grid gap-3 text-xs sm:grid-cols-3">
             <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
               <div class="font-semibold text-white">Windows x64</div>
               <ul class="mt-1.5 space-y-1 text-slate-400">
@@ -165,6 +165,15 @@ const pillars = [
                 <li>NVENC, Linux VA-API, AMF, QSV</li>
                 <li>wl_surface.frame vblank pacing</li>
                 <li>AppImage, Tarball &amp; Arch PKGBUILD</li>
+              </ul>
+            </div>
+            <div class="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+              <div class="font-semibold text-white">Android (ARM64)</div>
+              <ul class="mt-1.5 space-y-1 text-slate-400">
+                <li>OpenGL ES 3.00 + Jetpack Compose</li>
+                <li>Overlay (Rail) &amp; Bottom Drawer UI</li>
+                <li>Hardware MediaCodec MP4 export</li>
+                <li>Signed arm64-v8a APK</li>
               </ul>
             </div>
           </div>
@@ -196,7 +205,7 @@ const pillars = [
       <div>
         <h2 class="text-xl font-bold text-white sm:text-2xl">Ready to build a visualizer or craft a shader palette?</h2>
         <p class="mt-1.5 text-sm text-slate-300">
-          Grab the latest Windows installer, Linux AppImage, or Arch PKGBUILD—or tweak GLSL OKLab palettes right in your browser.
+          Grab the latest Windows installer, Linux AppImage, Arch PKGBUILD, or Android APK—or tweak GLSL OKLab palettes right in your browser.
         </p>
       </div>
       <div class="flex flex-wrap gap-3">
