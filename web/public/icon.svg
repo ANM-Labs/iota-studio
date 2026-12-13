@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#090C14"/>
+      <stop offset="55%" stop-color="#0E1424"/>
+      <stop offset="100%" stop-color="#141C32"/>
+    </linearGradient>
+
+    <radialGradient id="ambientGlow" cx="50%" cy="50%" r="45%">
+      <stop offset="0%" stop-color="#38D4FF" stop-opacity="0.22"/>
+      <stop offset="52%" stop-color="#8B5CF6" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#0B0D12" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="iotaGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="65%" stop-color="#F1F8FF"/>
+      <stop offset="100%" stop-color="#CBEFFF"/>
+    </linearGradient>
+
+    <linearGradient id="orbitGrad" x1="-160" y1="40" x2="160" y2="-40" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38D4FF"/>
+      <stop offset="52%" stop-color="#60A5FA"/>
+      <stop offset="100%" stop-color="#8B5CF6"/>
+    </linearGradient>
+
+    <linearGradient id="orbitBackGrad" x1="-160" y1="0" x2="160" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38D4FF" stop-opacity="0.85"/>
+      <stop offset="50%" stop-color="#60A5FA" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#8B5CF6" stop-opacity="0.9"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded Squircle Background -->
+  <rect x="0" y="0" width="512" height="512" rx="112" fill="url(#bgGrad)"/>
+  <circle cx="256" cy="256" r="230" fill="url(#ambientGlow)"/>
+
+  <!-- Back Half of Orbital Ring (behind iota) -->
+  <g transform="translate(258, 260) rotate(-26)">
+    <path d="M -154 6 A 156 58 0 0 1 154 -6"
+          fill="none"
+          stroke="#38D4FF"
+          stroke-width="24"
+          stroke-linecap="round"
+          stroke-opacity="0.08"/>
+    <path d="M -154 6 A 156 58 0 0 1 154 -6"
+          fill="none"
+          stroke="url(#orbitBackGrad)"
+          stroke-width="11"
+          stroke-linecap="round"/>
+  </g>
+
+  <!-- Bold Stylized Lowercase Greek Iota (ι) -->
+  <path d="M 214 114
+           L 268 114
+           L 268 308
+           C 268 332, 282 344, 306 340
+           L 322 336
+           L 332 378
+           C 308 389, 274 391, 248 378
+           C 224 366, 214 342, 214 308
+           Z"
+        fill="url(#iotaGrad)"/>
+
+  <!-- Front Half of Orbital Ring + Audio Waveform -->
+  <g transform="translate(258, 260) rotate(-26)">
+    <!-- Soft outer glow -->
+    <path d="M -154 6
+             A 156 58 0 0 0 38 55
+             C 52 54, 58 24, 70 24
+             C 82 24, 88 64, 100 64
+             C 112 64, 118 18, 130 18
+             C 140 18, 146 32, 152 16
+             C 155 8, 155 -1, 154 -6"
+          fill="none"
+          stroke="#60A5FA"
+          stroke-width="26"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-opacity="0.09"/>
+    <path d="M -154 6
+             A 156 58 0 0 0 38 55
+             C 52 54, 58 24, 70 24
+             C 82 24, 88 64, 100 64
+             C 112 64, 118 18, 130 18
+             C 140 18, 146 32, 152 16
+             C 155 8, 155 -1, 154 -6"
+          fill="none"
+          stroke="#60A5FA"
+          stroke-width="18"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-opacity="0.14"/>
+    <!-- Crisp main ribbon -->
+    <path d="M -154 6
+             A 156 58 0 0 0 38 55
+             C 52 54, 58 24, 70 24
+             C 82 24, 88 64, 100 64
+             C 112 64, 118 18, 130 18
+             C 140 18, 146 32, 152 16
+             C 155 8, 155 -1, 154 -6"
+          fill="none"
+          stroke="url(#orbitGrad)"
+          stroke-width="11.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"/>
+  </g>
+
+  <!-- Orbiting Luminous Particle Dots -->
+  <circle cx="122" cy="272" r="6" fill="#38D4FF"/>
+  <circle cx="144" cy="250" r="3.5" fill="#7DD3FC" fill-opacity="0.85"/>
+  <circle cx="318" cy="146" r="5" fill="#60A5FA"/>
+  <circle cx="388" cy="242" r="5.5" fill="#8B5CF6"/>
+  <circle cx="396" cy="264" r="3.2" fill="#C4B5FD" fill-opacity="0.85"/>
+</svg>
