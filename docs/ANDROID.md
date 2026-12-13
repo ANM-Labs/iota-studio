@@ -140,5 +140,5 @@ Native hardware-accelerated offline MP4 exporting is implemented in `AndroidVide
 
 ## 7. Known Limitations & Deferred Work
 
-- **Keyframe Curve Editor**: Full multi-track keyframe timeline/Bezier editing is desktop-only for now (Android focuses on live playback, layer/effect editing, and audio-reactive `mvarf` modulation).
-- **MCP Live Bridge**: Not yet exposed on Android.
+- **Keyframe Curve Editor**: Projects authored with keyframes on desktop already play back and export accurately via `SceneRenderer`; touch UI keyframe/curve authoring is deferred to a later milestone.
+- **MCP Live Bridge**: Out of scope for Android (desktop-only).

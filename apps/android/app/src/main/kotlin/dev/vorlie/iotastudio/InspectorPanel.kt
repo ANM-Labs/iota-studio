@@ -32,6 +32,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -340,11 +341,13 @@ fun InspectorPanel(
                         shape = RoundedCornerShape(6.dp),
                         border = BorderStroke(1.dp, if (canUndo) Accent.copy(alpha = 0.6f) else PanelBorder)
                     ) {
-                        Text(
-                            text = "↶",
-                            color = if (canUndo) Accent else TextMuted.copy(alpha = 0.4f),
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        Icon(
+                            imageVector = StudioIcons.Undo,
+                            contentDescription = "Undo",
+                            tint = if (canUndo) Accent else TextMuted.copy(alpha = 0.4f),
+                            modifier = Modifier
+                                .padding(horizontal = 7.dp, vertical = 4.dp)
+                                .size(15.dp)
                         )
                     }
 
@@ -358,11 +361,13 @@ fun InspectorPanel(
                         shape = RoundedCornerShape(6.dp),
                         border = BorderStroke(1.dp, if (canRedo) Accent.copy(alpha = 0.6f) else PanelBorder)
                     ) {
-                        Text(
-                            text = "↷",
-                            color = if (canRedo) Accent else TextMuted.copy(alpha = 0.4f),
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        Icon(
+                            imageVector = StudioIcons.Redo,
+                            contentDescription = "Redo",
+                            tint = if (canRedo) Accent else TextMuted.copy(alpha = 0.4f),
+                            modifier = Modifier
+                                .padding(horizontal = 7.dp, vertical = 4.dp)
+                                .size(15.dp)
                         )
                     }
 
@@ -372,11 +377,13 @@ fun InspectorPanel(
                         shape = RoundedCornerShape(6.dp),
                         border = BorderStroke(1.dp, PanelBorder)
                     ) {
-                        Text(
-                            text = "✕",
-                            color = TextMuted,
-                            fontSize = 11.sp,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        Icon(
+                            imageVector = StudioIcons.Close,
+                            contentDescription = "Close",
+                            tint = TextMuted,
+                            modifier = Modifier
+                                .padding(horizontal = 7.dp, vertical = 4.dp)
+                                .size(15.dp)
                         )
                     }
                 }
@@ -459,14 +466,27 @@ fun InspectorPanel(
                             border = BorderStroke(1.dp, Accent.copy(alpha = 0.7f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = "+ Add Layer",
-                                color = Accent,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                modifier = Modifier.padding(vertical = 7.dp)
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 7.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = StudioIcons.Plus,
+                                    contentDescription = null,
+                                    tint = Accent,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = "Add Layer",
+                                    color = Accent,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                     }
@@ -547,11 +567,13 @@ fun InspectorPanel(
                                                 shape = RoundedCornerShape(6.dp),
                                                 border = BorderStroke(1.dp, PanelBorder)
                                             ) {
-                                                Text(
-                                                    text = "⋮",
-                                                    color = TextMuted,
-                                                    fontSize = 13.sp,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                Icon(
+                                                    imageVector = StudioIcons.MoreVert,
+                                                    contentDescription = "Layer Actions",
+                                                    tint = TextMuted,
+                                                    modifier = Modifier
+                                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                                        .size(15.dp)
                                                 )
                                             }
                                             DropdownMenu(
@@ -709,10 +731,11 @@ fun InspectorPanel(
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 0.8.sp
                                         )
-                                        Text(
-                                            text = if (isExpanded) "▾" else "▸",
-                                            color = Accent,
-                                            fontSize = 11.sp
+                                        Icon(
+                                            imageVector = if (isExpanded) StudioIcons.ChevronDown else StudioIcons.ChevronRight,
+                                            contentDescription = null,
+                                            tint = Accent,
+                                            modifier = Modifier.size(14.dp)
                                         )
                                     }
                                 }
@@ -781,7 +804,14 @@ private fun AddLayerDialog(
                         shape = RoundedCornerShape(6.dp),
                         border = BorderStroke(1.dp, PanelBorder)
                     ) {
-                        Text("✕", color = TextMuted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                        Icon(
+                            imageVector = StudioIcons.Close,
+                            contentDescription = "Close",
+                            tint = TextMuted,
+                            modifier = Modifier
+                                .padding(horizontal = 7.dp, vertical = 4.dp)
+                                .size(15.dp)
+                        )
                     }
                 }
 
@@ -867,7 +897,12 @@ private fun ScrubNumberBar(
             modifier = Modifier.size(width = 28.dp, height = 36.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Text("−", color = TextMuted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Icon(
+                    imageVector = StudioIcons.Minus,
+                    contentDescription = "Decrease",
+                    tint = TextMuted,
+                    modifier = Modifier.size(13.dp)
+                )
             }
         }
 
@@ -964,7 +999,12 @@ private fun ScrubNumberBar(
             modifier = Modifier.size(width = 28.dp, height = 36.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Text("+", color = TextMuted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Icon(
+                    imageVector = StudioIcons.Plus,
+                    contentDescription = "Increase",
+                    tint = TextMuted,
+                    modifier = Modifier.size(13.dp)
+                )
             }
         }
     }
@@ -1388,11 +1428,22 @@ private fun PropertyRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.clickable { showRgbaSliders = !showRgbaSliders }
                     ) {
-                        Text(
-                            text = if (showRgbaSliders) "RGBA ▾" else "RGBA ▸",
-                            color = TextMuted,
-                            fontSize = 10.sp
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "RGBA",
+                                color = TextMuted,
+                                fontSize = 10.sp
+                            )
+                            Icon(
+                                imageVector = if (showRgbaSliders) StudioIcons.ChevronDown else StudioIcons.ChevronRight,
+                                contentDescription = null,
+                                tint = TextMuted,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
                         Box(
                             modifier = Modifier
                                 .size(18.dp)

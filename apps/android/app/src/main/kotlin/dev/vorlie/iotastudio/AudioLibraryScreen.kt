@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -193,12 +194,13 @@ fun AudioLibraryScreen(
                     shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, LibBorder)
                 ) {
-                    Text(
-                        text = "←",
-                        color = LibText,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    Icon(
+                        imageVector = StudioIcons.ArrowLeft,
+                        contentDescription = "Back",
+                        tint = LibText,
+                        modifier = Modifier
+                            .padding(horizontal = 9.dp, vertical = 6.dp)
+                            .size(16.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))

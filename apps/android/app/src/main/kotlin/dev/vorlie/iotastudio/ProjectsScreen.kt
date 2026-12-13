@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -143,12 +144,13 @@ fun ProjectsScreen(
                     shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, ProjBorder)
                 ) {
-                    Text(
-                        text = "←",
-                        color = ProjText,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    Icon(
+                        imageVector = StudioIcons.ArrowLeft,
+                        contentDescription = "Back",
+                        tint = ProjText,
+                        modifier = Modifier
+                            .padding(horizontal = 9.dp, vertical = 6.dp)
+                            .size(16.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))
@@ -264,6 +266,13 @@ fun ProjectsScreen(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
+                            Icon(
+                                imageVector = StudioIcons.FilmExport,
+                                contentDescription = null,
+                                tint = ProjAccent,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text("Export Video (MP4)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
@@ -301,11 +310,22 @@ fun ProjectsScreen(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    Text(
-                                        text = "Open ▸",
-                                        color = ProjAccent,
-                                        fontSize = 11.sp
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Text(
+                                            text = "Open",
+                                            color = ProjAccent,
+                                            fontSize = 11.sp
+                                        )
+                                        Icon(
+                                            imageVector = StudioIcons.ChevronRight,
+                                            contentDescription = null,
+                                            tint = ProjAccent,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

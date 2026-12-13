@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -607,10 +608,11 @@ private fun IotaPlayerScreen() {
                                             modifier = Modifier.weight(1f, fill = false)
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = "▾",
-                                            color = StudioMuted,
-                                            fontSize = 10.sp
+                                        Icon(
+                                            imageVector = StudioIcons.ChevronDown,
+                                            contentDescription = null,
+                                            tint = StudioMuted,
+                                            modifier = Modifier.size(13.dp)
                                         )
                                     }
                                 }
@@ -634,11 +636,13 @@ private fun IotaPlayerScreen() {
                                             shape = RoundedCornerShape(8.dp),
                                             border = BorderStroke(1.dp, StudioBorder)
                                         ) {
-                                            Text(
-                                                text = "↻",
-                                                color = StudioText,
-                                                fontSize = 12.sp,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                            Icon(
+                                                imageVector = StudioIcons.RotateScreen,
+                                                contentDescription = "Rotate",
+                                                tint = StudioText,
+                                                modifier = Modifier
+                                                    .padding(horizontal = 6.dp, vertical = 5.dp)
+                                                    .size(15.dp)
                                             )
                                         }
                                     }
@@ -691,11 +695,13 @@ private fun IotaPlayerScreen() {
                                         shape = RoundedCornerShape(8.dp),
                                         border = BorderStroke(1.dp, StudioBorder)
                                     ) {
-                                        Text(
-                                            text = "⚙",
-                                            color = StudioText,
-                                            fontSize = 12.sp,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                        Icon(
+                                            imageVector = StudioIcons.Settings,
+                                            contentDescription = "Settings",
+                                            tint = StudioText,
+                                            modifier = Modifier
+                                                .padding(horizontal = 6.dp, vertical = 5.dp)
+                                                .size(15.dp)
                                         )
                                     }
 
@@ -807,11 +813,11 @@ private fun IotaPlayerScreen() {
                                         modifier = Modifier.size(if (isLandscape) 30.dp else 34.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = if (isPlaying) "❚❚" else "▶",
-                                                color = Color(0xFF04131A),
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold
+                                            Icon(
+                                                imageVector = if (isPlaying) StudioIcons.Pause else StudioIcons.Play,
+                                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                                tint = Color(0xFF04131A),
+                                                modifier = Modifier.size(if (isLandscape) 15.dp else 17.dp)
                                             )
                                         }
                                     }
@@ -853,11 +859,13 @@ private fun IotaPlayerScreen() {
                                             shape = RoundedCornerShape(6.dp),
                                             border = BorderStroke(1.dp, StudioBorder)
                                         ) {
-                                            Text(
-                                                text = "♫",
-                                                color = StudioAccent,
-                                                fontSize = 11.sp,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            Icon(
+                                                imageVector = StudioIcons.MusicNote,
+                                                contentDescription = "Audio Library",
+                                                tint = StudioAccent,
+                                                modifier = Modifier
+                                                    .padding(horizontal = 7.dp, vertical = 5.dp)
+                                                    .size(14.dp)
                                             )
                                         }
                                     }
@@ -870,16 +878,34 @@ private fun IotaPlayerScreen() {
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = "♫ $activeAudioLabel ▸",
-                                            color = StudioAccent,
-                                            fontSize = 10.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .clickable { activeView = ActiveView.AudioLibrary }
-                                        )
+                                        ) {
+                                            Icon(
+                                                imageVector = StudioIcons.MusicNote,
+                                                contentDescription = null,
+                                                tint = StudioAccent,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                            Text(
+                                                text = activeAudioLabel,
+                                                color = StudioAccent,
+                                                fontSize = 10.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            Icon(
+                                                imageVector = StudioIcons.ChevronRight,
+                                                contentDescription = null,
+                                                tint = StudioAccent,
+                                                modifier = Modifier.size(11.dp)
+                                            )
+                                        }
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
                                             text = if (renderW > 0 && renderH > 0) {

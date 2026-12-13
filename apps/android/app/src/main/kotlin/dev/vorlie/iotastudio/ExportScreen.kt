@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -23,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -155,12 +157,13 @@ fun ExportScreen(
                     shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, ExpBorder)
                 ) {
-                    Text(
-                        text = "←",
-                        color = if (isExporting) ExpMuted else ExpText,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    Icon(
+                        imageVector = StudioIcons.ArrowLeft,
+                        contentDescription = "Back",
+                        tint = if (isExporting) ExpMuted else ExpText,
+                        modifier = Modifier
+                            .padding(horizontal = 9.dp, vertical = 6.dp)
+                            .size(16.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))
@@ -320,6 +323,13 @@ fun ExportScreen(
                                             ),
                                             modifier = Modifier.weight(1f)
                                         ) {
+                                            Icon(
+                                                imageVector = StudioIcons.Share,
+                                                contentDescription = null,
+                                                tint = ExpAccent,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
                                             Text("Share MP4", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
@@ -612,7 +622,14 @@ private fun ExportStepper(
                 shape = RoundedCornerShape(6.dp),
                 border = BorderStroke(1.dp, ExpBorder)
             ) {
-                Text("−", color = ExpText, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                Icon(
+                    imageVector = StudioIcons.Minus,
+                    contentDescription = "Decrease",
+                    tint = ExpText,
+                    modifier = Modifier
+                        .padding(horizontal = 7.dp, vertical = 5.dp)
+                        .size(13.dp)
+                )
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(label, color = ExpMuted, fontSize = 10.sp)
@@ -624,7 +641,14 @@ private fun ExportStepper(
                 shape = RoundedCornerShape(6.dp),
                 border = BorderStroke(1.dp, ExpBorder)
             ) {
-                Text("+", color = ExpText, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                Icon(
+                    imageVector = StudioIcons.Plus,
+                    contentDescription = "Increase",
+                    tint = ExpText,
+                    modifier = Modifier
+                        .padding(horizontal = 7.dp, vertical = 5.dp)
+                        .size(13.dp)
+                )
             }
         }
     }

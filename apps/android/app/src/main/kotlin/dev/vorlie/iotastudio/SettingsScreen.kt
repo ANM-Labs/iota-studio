@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -27,6 +28,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -176,12 +178,13 @@ fun SettingsScreen(
                 shape = RoundedCornerShape(8.dp),
                 border = BorderStroke(1.dp, SetBorder)
             ) {
-                Text(
-                    text = "←",
-                    color = SetText,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                Icon(
+                    imageVector = StudioIcons.ArrowLeft,
+                    contentDescription = "Back",
+                    tint = SetText,
+                    modifier = Modifier
+                        .padding(horizontal = 9.dp, vertical = 6.dp)
+                        .size(16.dp)
                 )
             }
             Spacer(modifier = Modifier.width(10.dp))
