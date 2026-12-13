@@ -113,6 +113,7 @@ private enum class ActiveView {
     Projects,
     AudioLibrary,
     Settings,
+    Export,
 }
 
 private val BundledTemplates = listOf(
@@ -183,6 +184,11 @@ private fun IotaPlayerScreen() {
     var scrubPosition by remember { mutableFloatStateOf(0f) }
 
     val glViewRef = remember { mutableStateOf<GLSurfaceView?>(null) }
+    var isExporting by remember { mutableStateOf(false) }
+    var exportProgress by remember { mutableStateOf<ExportProgress?>(null) }
+    var exportResult by remember { mutableStateOf<ExportResult?>(null) }
+    var pendingSafExportConfig by remember { mutableStateOf<ExportConfig?>(null) }
+    val exportCancelFlag = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
 
     fun pushNativePerfSettings(s: AppSettings) {
         val qIdx = s.qualityIndex.coerceIn(0, QualityPresets.lastIndex)
@@ -203,9 +209,9 @@ private fun IotaPlayerScreen() {
         pushNativePerfSettings(updated)
     }
 
-    LaunchedEffect(settings.keepScreenOn) {
+    LaunchedEffect(settings.keepScreenOn, isExporting) {
         val win = activity?.window ?: return@LaunchedEffect
-        if (settings.keepScreenOn) {
+        if (settings.keepScreenOn || isExporting) {
             win.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
             win.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -225,7 +231,9 @@ private fun IotaPlayerScreen() {
     }
 
     BackHandler(enabled = activeView != ActiveView.Studio || inspectorOpen) {
-        if (activeView != ActiveView.Studio) {
+        if (isExporting) {
+            // Stay on export screen while rendering; user can tap Cancel Export.
+        } else if (activeView != ActiveView.Studio) {
             activeView = ActiveView.Studio
         } else if (inspectorOpen) {
             inspectorOpen = false
@@ -362,6 +370,44 @@ private fun IotaPlayerScreen() {
                     statusMessage = "Save failed: $err"
                 }
             }
+        }
+    }
+
+    fun startVideoExport(config: ExportConfig, safUri: Uri?) {
+        val glView = glViewRef.value
+        if (glView == null) {
+            exportResult = ExportResult(success = false, errorMessage = "GL surface is not ready")
+            return
+        }
+        IotaNative.nativeSetPlaying(false)
+        isPlaying = false
+        exportCancelFlag.set(false)
+        isExporting = true
+        exportResult = null
+        exportProgress = ExportProgress(0, (config.durationSec * config.fps).roundToInt().coerceAtLeast(1), "Starting export...", 0f, 0f)
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                AndroidVideoExporter.export(
+                    context = context,
+                    glSurfaceView = glView,
+                    config = config,
+                    safDestinationUri = safUri,
+                    cancelFlag = exportCancelFlag,
+                    onProgress = { prog -> exportProgress = prog },
+                )
+            }
+            isExporting = false
+            exportResult = res
+        }
+    }
+
+    val saveVideoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("video/mp4")
+    ) { uri: Uri? ->
+        val cfg = pendingSafExportConfig
+        pendingSafExportConfig = null
+        if (uri != null && cfg != null) {
+            startVideoExport(cfg, uri)
         }
     }
 
@@ -916,7 +962,49 @@ private fun IotaPlayerScreen() {
                     refreshInspector()
                     activeView = ActiveView.Studio
                 },
+                onOpenExport = {
+                    exportResult = null
+                    activeView = ActiveView.Export
+                },
                 onBack = { activeView = ActiveView.Studio }
+            )
+        }
+
+        // Full-screen Export Video page
+        androidx.compose.animation.AnimatedVisibility(
+            visible = activeView == ActiveView.Export,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val audioInfo = remember(activeView, activeAudioLabel) { IotaNative.nativeGetAudioExportInfo() }
+            val hasTrack = audioInfo.size >= 3 && audioInfo[0] > 0.5
+            val trackDur = if (audioInfo.size >= 3 && audioInfo[2] > 0.1) audioInfo[2] else durationSec.toDouble()
+            ExportScreen(
+                windowMetrics = windowMetrics,
+                activePresetLabel = activePresetLabel,
+                trackDurationSec = trackDur,
+                hasAudioTrack = hasTrack,
+                isExporting = isExporting,
+                progress = exportProgress,
+                result = exportResult,
+                onStartGalleryExport = { cfg -> startVideoExport(cfg, null) },
+                onStartSafExport = { cfg ->
+                    pendingSafExportConfig = cfg
+                    saveVideoLauncher.launch(cfg.outputFileName)
+                },
+                onCancelExport = { exportCancelFlag.set(true) },
+                onShareResult = { res ->
+                    val uri = res.outputUri ?: return@ExportScreen
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "video/mp4"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(shareIntent, "Share Exported Video"))
+                },
+                onClearResult = { exportResult = null },
+                onBack = { activeView = ActiveView.Projects }
             )
         }
 

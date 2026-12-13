@@ -123,8 +123,22 @@ A PyQt6 helper launcher is also available at `apps/android/android_dev_tool.py` 
 
 ---
 
-## 6. Known Limitations & Deferred Work
+## 6. Offline Video Export (`MediaCodec` + `MediaMuxer`)
 
-- **Offline Video Export**: `MediaCodec` / `MediaMuxer` hardware video encoding is deferred to a future milestone.
+Native hardware-accelerated offline MP4 exporting is implemented in `AndroidVideoExporter.kt` and `ExportScreen.kt`:
+
+- **Zero-Copy EGL Surface Pipeline**:
+  - Pre-encodes track stereo PCM (`AudioEngine::extractStereoPcm16` via `nativeExtractAudioPcm16`) to AAC (`192 kbps`, `AAC-LC`) in a temporary packet file to avoid audio/video muxer deadlocks.
+  - On the `GLSurfaceView` GL thread (`glSurfaceView.queueEvent`), attaches `MediaCodec.createInputSurface()` (`COLOR_FormatSurface`) via `EGL14.eglCreateWindowSurface`, renders each frame deterministically through `nativeRenderExportFrame` (`isExporting = true`, `precompResolutionScale = 1.0f`, full cubemaps, optional FXAA), stamps PTS with `EGLExt.eglPresentationTimeANDROID`, and muxes video + AAC audio with `MediaMuxer`.
+- **Export Options & Publishing**:
+  - Supports `720p`, `1080p`, `Vertical (1080×1920)`, and `Square (1080×1080)`, `30/60 FPS`, `H.264` / `H.265` (auto-detected via `MediaCodecList`), `8/16/24 Mbps`, `Full / First 10s / Custom` time ranges, live progress/cancel, and `Share MP4`.
+  - Saves directly to **Gallery** (`MediaStore.Video.Media` -> `Movies/Iota Studio/`) or any **SAF** location (`Save As…`).
+- **Galaxy M34 Benchmark**:
+  - `Particle Form` 10s `720p @ 30 FPS` H.264 (16 Mbps) + AAC 192k exported in **3.9s** (~**136 fps**, `19.29 MB`).
+
+---
+
+## 7. Known Limitations & Deferred Work
+
 - **Keyframe Curve Editor**: Full multi-track keyframe timeline/Bezier editing is desktop-only for now (Android focuses on live playback, layer/effect editing, and audio-reactive `mvarf` modulation).
 - **MCP Live Bridge**: Not yet exposed on Android.

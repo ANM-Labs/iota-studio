@@ -453,6 +453,39 @@ void AudioEngine::extractMonoWindow(double timeSec,
               outMono.data() + dstOffset);
 }
 
+void AudioEngine::extractStereoPcm16(int64_t startFrame,
+                                     int numFrames,
+                                     std::vector<int16_t>& outStereo) const {
+  const int count = std::max(0, numFrames);
+  outStereo.assign(static_cast<size_t>(count) * 2u, 0);
+  if (count <= 0) {
+    return;
+  }
+
+  std::lock_guard<std::mutex> lock(impl_->trackMutex);
+  if (!impl_->hasTrackData || impl_->track.interleavedPcm.empty()) {
+    return;
+  }
+
+  const int64_t totalFrames = static_cast<int64_t>(impl_->track.interleavedPcm.size() / 2u);
+  const int64_t endFrame = startFrame + static_cast<int64_t>(count);
+  const int64_t validStart = std::max<int64_t>(0, startFrame);
+  const int64_t validEnd = std::min<int64_t>(totalFrames, endFrame);
+  if (validEnd <= validStart) {
+    return;
+  }
+
+  const int64_t dstOffsetFrames = validStart - startFrame;
+  for (int64_t f = validStart; f < validEnd; ++f) {
+    const size_t srcIdx = static_cast<size_t>(f) * 2u;
+    const size_t dstIdx = static_cast<size_t>(dstOffsetFrames + (f - validStart)) * 2u;
+    const float l = std::clamp(impl_->track.interleavedPcm[srcIdx], -1.0f, 1.0f);
+    const float r = std::clamp(impl_->track.interleavedPcm[srcIdx + 1u], -1.0f, 1.0f);
+    outStereo[dstIdx] = static_cast<int16_t>(std::lrintf(l * 32767.0f));
+    outStereo[dstIdx + 1u] = static_cast<int16_t>(std::lrintf(r * 32767.0f));
+  }
+}
+
 void AudioEngine::sampleWaveformPeaks(double startSec,
                                       double endSec,
                                       int numBins,

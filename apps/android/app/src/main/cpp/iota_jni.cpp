@@ -1499,6 +1499,109 @@ Java_dev_vorlie_iotastudio_IotaNative_nativeGetErrorLog(JNIEnv* env, jobject /*t
   return env->NewStringUTF(joined.c_str());
 }
 
+JNIEXPORT jboolean JNICALL
+Java_dev_vorlie_iotastudio_IotaNative_nativeRenderExportFrame(JNIEnv* /*env*/,
+                                                               jobject /*thiz*/,
+                                                               jdouble timeSec,
+                                                               jfloat dtSec,
+                                                               jint width,
+                                                               jint height,
+                                                               jboolean fxaa,
+                                                               jboolean resetSim) {
+  std::lock_guard<std::mutex> lock(gState.mutex);
+  if (!gState.glReady || !gState.renderer || !gState.device || width <= 0 || height <= 0) {
+    return JNI_FALSE;
+  }
+
+  if (gState.pendingProjectReset || resetSim == JNI_TRUE) {
+    gState.renderer->invalidateLocalAssets();
+    gState.renderer->resetSimulation();
+    gState.pendingProjectReset = false;
+    gState.pendingAssetInvalidate = false;
+  } else if (gState.pendingAssetInvalidate) {
+    gState.renderer->invalidateLocalAssets();
+    gState.pendingAssetInvalidate = false;
+  }
+
+  iota::engine::FrameTiming timing;
+  timing.dt = std::max(1.0f / 240.0f, static_cast<float>(dtSec));
+  timing.totalTimeSec = static_cast<double>(timeSec);
+  timing.playAccumTimeSec = static_cast<double>(timeSec);
+  timing.isExporting = true;
+  timing.fxaaEnabled = (fxaa == JNI_TRUE);
+  timing.precompResolutionScale = 1.0f;
+  timing.cubemapUpdateInterval = 1;
+  timing.cubemapMaxFaceSize = 0;
+  timing.forceSdrTargets = gState.forceSdrTargets;
+
+  iota::engine::RenderFrameStats stats;
+  gState.device->beginFrame();
+  const auto finalRt = gState.renderer->renderFrame(
+      gState.project, *gState.audio, timing, width, height, {}, &stats);
+  if (!stats.lastError.empty() && stats.lastError != gState.lastLoggedError) {
+    gState.lastLoggedError = stats.lastError;
+    appendErrorLogLocked(stats.lastError);
+    IOTA_LOGE("Export SceneRenderer error: %s", stats.lastError.c_str());
+  }
+
+  gState.device->bindRenderTarget({}, width, height);
+  gState.device->setScissor(false);
+  gState.device->setBlendMode(iota::core::BlendMode::Opaque);
+  gState.device->clear(0.0f, 0.0f, 0.0f, 1.0f);
+
+  const auto colorTex = gState.device->renderTargetColorTexture(finalRt);
+  if (static_cast<bool>(colorTex) && static_cast<bool>(gState.presentShader)) {
+    gState.device->useShader(gState.presentShader);
+    gState.device->setUniformVec2(gState.presentShader, "u_scale", 1.0f, 1.0f);
+    gState.device->setUniformInt(gState.presentShader, "u_tex", 0);
+    gState.device->bindTexture(0, colorTex);
+    gState.device->drawFullscreenQuad();
+  }
+  gState.device->endFrame();
+  return JNI_TRUE;
+}
+
+JNIEXPORT jdoubleArray JNICALL
+Java_dev_vorlie_iotastudio_IotaNative_nativeGetAudioExportInfo(JNIEnv* env, jobject /*thiz*/) {
+  double info[3] = {0.0, 44100.0, 0.0};
+  {
+    std::lock_guard<std::mutex> lock(gState.mutex);
+    if (gState.audio && gState.audio->hasTrack()) {
+      info[0] = 1.0;
+      info[1] = static_cast<double>(std::max(8000, gState.audio->sampleRate()));
+      info[2] = std::max(0.0, gState.audio->durationSeconds());
+    }
+  }
+  jdoubleArray out = env->NewDoubleArray(3);
+  if (out) {
+    env->SetDoubleArrayRegion(out, 0, 3, info);
+  }
+  return out;
+}
+
+JNIEXPORT jshortArray JNICALL
+Java_dev_vorlie_iotastudio_IotaNative_nativeExtractAudioPcm16(JNIEnv* env,
+                                                               jobject /*thiz*/,
+                                                               jlong startFrame,
+                                                               jint numFrames) {
+  const int safeFrames = std::clamp(static_cast<int>(numFrames), 0, 65536);
+  std::vector<int16_t> pcm;
+  {
+    std::lock_guard<std::mutex> lock(gState.mutex);
+    if (gState.audio && safeFrames > 0) {
+      gState.audio->extractStereoPcm16(static_cast<int64_t>(startFrame), safeFrames, pcm);
+    } else {
+      pcm.assign(static_cast<size_t>(safeFrames) * 2u, 0);
+    }
+  }
+  const jsize len = static_cast<jsize>(pcm.size());
+  jshortArray out = env->NewShortArray(len);
+  if (out && len > 0) {
+    env->SetShortArrayRegion(out, 0, len, reinterpret_cast<const jshort*>(pcm.data()));
+  }
+  return out;
+}
+
 JNIEXPORT void JNICALL
 Java_dev_vorlie_iotastudio_IotaNative_nativeShutdown(JNIEnv* /*env*/, jobject /*thiz*/) {
   std::lock_guard<std::mutex> lock(gState.mutex);

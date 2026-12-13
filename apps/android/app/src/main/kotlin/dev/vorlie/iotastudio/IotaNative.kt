@@ -87,5 +87,19 @@ object IotaNative {
     external fun nativeGetGpuInfo(): String
     external fun nativeSetCacheDir(path: String)
     external fun nativeGetErrorLog(): String
+
+    external fun nativeRenderExportFrame(
+        timeSec: Double,
+        dtSec: Float,
+        width: Int,
+        height: Int,
+        fxaa: Boolean,
+        resetSim: Boolean,
+    ): Boolean
+
+    /** Returns [hasTrack (0/1), sampleRate, durationSec]. */
+    external fun nativeGetAudioExportInfo(): DoubleArray
+    external fun nativeExtractAudioPcm16(startFrame: Long, numFrames: Int): ShortArray
+
     external fun nativeShutdown()
 }

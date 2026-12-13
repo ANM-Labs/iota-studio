@@ -109,6 +109,7 @@ fun ProjectsScreen(
     onOpenProjectFile: () -> Unit,
     onSaveProjectAs: () -> Unit,
     onNewBlankProject: () -> Unit,
+    onOpenExport: () -> Unit,
     onBack: () -> Unit,
 ) {
     val useTwoColumns = windowMetrics.isTablet || windowMetrics.isLandscape
@@ -250,6 +251,20 @@ fun ProjectsScreen(
                             ) {
                                 Text("New", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                             }
+                        }
+
+                        OutlinedButton(
+                            onClick = onOpenExport,
+                            shape = RoundedCornerShape(9.dp),
+                            border = BorderStroke(1.dp, ProjAccent.copy(alpha = 0.65f)),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = ProjAccent.copy(alpha = 0.10f),
+                                contentColor = ProjAccent
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Export Video (MP4)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
