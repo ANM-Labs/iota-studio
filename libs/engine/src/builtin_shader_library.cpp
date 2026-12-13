@@ -216,19 +216,20 @@ uniform vec4 u_nebCore;
 uniform float u_driftSpeed;
 
 float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
 }
 
 float valueNoise(vec2 p) {
   vec2 i = floor(p);
-  vec2 f = fract(p);
+  vec2 f = clamp(p - i, 0.0, 1.0);
   vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-      mix(hash21(i + vec2(0.0, 0.0)), hash21(i + vec2(1.0, 0.0)), u.x),
-      mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-      u.y);
+  float a = hash21(i + vec2(0.0, 0.0));
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
 float fbm(vec2 p) {
@@ -247,7 +248,7 @@ void main() {
   float aspect = u_resolution.x / max(u_resolution.y, 1.0);
   vec2 p = (v_uv - 0.5) * vec2(aspect, 1.0) * 2.4;
 
-  float t = u_time * u_driftSpeed;
+  float t = mod(u_time * u_driftSpeed, 1000.0);
   float bass = u_soundKeys.x;
   float mids = u_soundKeys.y;
   float highs = u_soundKeys.z;
@@ -954,19 +955,20 @@ uniform int u_layers;
 uniform float u_starThreshold;
 
 float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
 }
 
 float valueNoise(vec2 p) {
   vec2 i = floor(p);
-  vec2 f = fract(p);
+  vec2 f = clamp(p - i, 0.0, 1.0);
   vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-      mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
-      mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-      u.y);
+  float a = hash21(i + vec2(0.0, 0.0));
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
 float fbm(vec2 p) {
@@ -987,7 +989,7 @@ float stars(vec2 uv, float threshold) {
   vec2 jitter = (vec2(hash21(g + 3.1), hash21(g + 7.7)) - 0.5) * 0.6;
   vec2 f = fract(uv) - 0.5 - jitter;
   float twinkle = 0.6 + 0.4 * sin(u_time * (1.0 + 3.0 * h) + h * 40.0);
-  return step(threshold, h) * smoothstep(0.12, 0.0, length(f)) * twinkle;
+  return step(threshold, h) * (1.0 - smoothstep(0.0, 0.12, length(f))) * twinkle;
 }
 
 void main() {
@@ -1443,7 +1445,7 @@ float hash12(vec2 p) {
 }
 
 float saw(float b, float t) {
-  return smoothstep(0.0, b, t) * smoothstep(1.0, b, t);
+  return smoothstep(0.0, b, t) * (1.0 - smoothstep(b, 1.0, t));
 }
 
 float staticDrops(vec2 uv, float t, float dropScale) {
@@ -1454,7 +1456,7 @@ float staticDrops(vec2 uv, float t, float dropScale) {
   vec2 p = (n.xy - 0.5) * 0.7;
   float d = length(gv - p);
   float fade = saw(0.025, fract(t * 0.25 + n.z));
-  return smoothstep(0.32, 0.0, d) * fract(n.z * 10.0) * fade;
+  return (1.0 - smoothstep(0.0, 0.32, d)) * fract(n.z * 10.0) * fade;
 }
 
 vec2 dropLayer(vec2 uv, float t, float audioJitter, float dropScale) {
@@ -1484,17 +1486,17 @@ vec2 dropLayer(vec2 uv, float t, float audioJitter, float dropScale) {
 
   vec2 p = vec2(x, y);
   float d = length((st - p) * a.yx);
-  float mainDrop = smoothstep(0.40, 0.0, d);
+  float mainDrop = (1.0 - smoothstep(0.0, 0.40, d));
 
-  float r = sqrt(smoothstep(1.0, y, st.y));
+  float r = sqrt(1.0 - smoothstep(min(y, 0.9999), 1.0, st.y));
   float cd = abs(st.x - x);
-  float trail = smoothstep(0.23 * r, 0.15 * r * r, cd);
+  float trail = (1.0 - smoothstep(0.15 * r * r, max(0.15 * r * r + 1e-4, 0.23 * r), cd));
   float trailFront = smoothstep(-0.02, 0.02, st.y - y);
   trail *= trailFront * r * r;
 
   float beadPhase = fract(uv.y * grid.y * 7.0) - 0.5;
   float bd = length(vec2(st.x - x, beadPhase * (6.0 / 7.0)));
-  float trailBeads = smoothstep(0.18 * r, 0.0, bd) * trailFront * r * smoothstep(0.25, 0.75, n.z);
+  float trailBeads = (1.0 - smoothstep(0.0, max(1e-4, 0.18 * r), bd)) * trailFront * r * smoothstep(0.25, 0.75, n.z);
 
   return vec2(mainDrop + trailBeads * 0.85, trail);
 }
@@ -2136,7 +2138,7 @@ void main() {
       vec2 sampleUv = smoothFoldUv(lensedUv);
       bgCol = texture(u_texture, sampleUv).rgb;
     }
-    float einsteinGlow = smoothstep(rs * 2.6, rs * 1.48, minR) * clamp(u_lensingStrength, 0.0, 1.5);
+    float einsteinGlow = (1.0 - smoothstep(rs * 1.48, rs * 2.6, minR)) * clamp(u_lensingStrength, 0.0, 1.5);
     bgCol *= (1.0 + 0.35 * einsteinGlow);
   }
 

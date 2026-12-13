@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -120,8 +121,10 @@ private fun queryDeviceAudioTracks(context: Context): List<DeviceAudioTrack> {
 
 @Composable
 fun AudioLibraryScreen(
+    windowMetrics: StudioWindowMetrics,
     activeAudioLabel: String,
     onSelectTrack: (uri: Uri, displayName: String) -> Unit,
+    onUseSynthPulse: () -> Unit,
     onBrowseFiles: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -159,15 +162,24 @@ fun AudioLibraryScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(LibBg)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .displayCutoutPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .displayCutoutPadding(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        Column(
+            modifier = Modifier
+                .then(
+                    if (windowMetrics.isTablet) Modifier.widthIn(max = windowMetrics.pageMaxWidth)
+                    else Modifier.fillMaxWidth()
+                )
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
         // Header bar
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -223,7 +235,7 @@ fun AudioLibraryScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Currently active audio banner
+        // Currently active audio banner + quick synth pulse reset
         Surface(
             color = LibCard,
             shape = RoundedCornerShape(10.dp),
@@ -232,22 +244,42 @@ fun AudioLibraryScreen(
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(LibAccent)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(LibAccent)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Playing: $activeAudioLabel",
+                        color = LibText,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Playing: $activeAudioLabel",
-                    color = LibText,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Surface(
+                    onClick = onUseSynthPulse,
+                    color = LibBg,
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(1.dp, LibBorder)
+                ) {
+                    Text(
+                        text = "Synth Test",
+                        color = LibMuted,
+                        fontSize = 10.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
             }
         }
 
@@ -379,6 +411,7 @@ fun AudioLibraryScreen(
                 }
             }
         }
+    }
     }
 }
 

@@ -27,6 +27,8 @@
 #include <cctype>
 #include <cstddef>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <limits>
 #include <string>
@@ -173,6 +175,62 @@ std::string adaptGlslToEs300(std::string_view src) {
   }
   (void)replacedVersion;
 
+  // Neutralize precision mediump/lowp float overrides that can break noise/hashes on Mali GPUs.
+  auto neutralizePrecision = [&](std::string_view needle) {
+    size_t p = 0;
+    while ((p = body.find(needle, p)) != std::string::npos) {
+      const size_t semi = body.find(';', p);
+      if (semi != std::string::npos && semi - p < 40) {
+        body.replace(p, semi - p + 1, "/* highp enforced */");
+        p += 20;
+      } else {
+        p += needle.size();
+      }
+    }
+  };
+  neutralizePrecision("precision mediump float");
+  neutralizePrecision("precision lowp float");
+
+  // Strip desktop GLSL 450 layout(binding = N) qualifiers (illegal in GLSL ES 3.00).
+  {
+    size_t p = 0;
+    while ((p = body.find("layout", p)) != std::string::npos) {
+      const bool okBefore = (p == 0 || (!std::isalnum(static_cast<unsigned char>(body[p - 1])) && body[p - 1] != '_'));
+      if (!okBefore) {
+        p += 6;
+        continue;
+      }
+      size_t q = p + 6;
+      while (q < body.size() && std::isspace(static_cast<unsigned char>(body[q]))) ++q;
+      if (q < body.size() && body[q] == '(') {
+        const size_t closeParen = body.find(')', q);
+        if (closeParen != std::string::npos && closeParen - q < 48) {
+          const std::string_view inside(body.data() + q + 1, closeParen - q - 1);
+          if (inside.find("binding") != std::string_view::npos &&
+              inside.find("location") == std::string_view::npos) {
+            body.erase(p, closeParen - p + 1);
+            continue;
+          }
+        }
+      }
+      p += 6;
+    }
+  }
+
+  // Replace legacy texture2D( with texture(.
+  {
+    size_t p = 0;
+    while ((p = body.find("texture2D(", p)) != std::string::npos) {
+      const bool okBefore = (p == 0 || (!std::isalnum(static_cast<unsigned char>(body[p - 1])) && body[p - 1] != '_'));
+      if (okBefore) {
+        body.replace(p, 10, "texture(");
+        p += 8;
+      } else {
+        p += 10;
+      }
+    }
+  }
+
   std::string out = "#version 300 es\n";
   out += "precision highp float;\n";
   out += "precision highp int;\n";
@@ -180,6 +238,28 @@ std::string adaptGlslToEs300(std::string_view src) {
   out += body;
   return out;
 }
+
+#ifndef __EMSCRIPTEN__
+uint64_t fnv1a64Update(uint64_t h, std::string_view data) noexcept {
+  for (unsigned char c : data) {
+    h ^= static_cast<uint64_t>(c);
+    h *= 1099511628211ull;
+  }
+  return h;
+}
+
+std::string formatHex64(uint64_t v) {
+  static constexpr char kHex[] = "0123456789abcdef";
+  std::string out(16, '0');
+  for (int i = 15; i >= 0; --i) {
+    out[static_cast<size_t>(i)] = kHex[v & 0xFu];
+    v >>= 4u;
+  }
+  return out;
+}
+
+constexpr uint32_t kShaderCacheMagic = 0x494F5441u;  // 'IOTA'
+#endif
 
 struct TransparentStringHash {
   using is_transparent = void;
@@ -258,6 +338,7 @@ struct WebGl2RenderDevice::Impl {
 
   std::vector<uint8_t> flipRowScratch;
   GpuDeviceInfo deviceInfo{};
+  std::filesystem::path shaderCacheDir;
   uint64_t staticBufferBytes = 0;
 
   // Cached GL state
@@ -381,6 +462,14 @@ WebGl2RenderDevice::WebGl2RenderDevice() : impl_(std::make_unique<Impl>()) {}
 
 WebGl2RenderDevice::~WebGl2RenderDevice() {
   shutdown();
+}
+
+void WebGl2RenderDevice::setShaderCacheDirectory(const std::filesystem::path& dir) {
+  impl_->shaderCacheDir = dir;
+  if (!dir.empty()) {
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+  }
 }
 
 bool WebGl2RenderDevice::initialize(std::string* outError) {
@@ -1020,6 +1109,49 @@ ShaderHandle WebGl2RenderDevice::createShader(std::string_view vertexGlsl,
     }
     return {};
   }
+
+#ifndef __EMSCRIPTEN__
+  std::filesystem::path cacheFile;
+  if (!impl_->shaderCacheDir.empty()) {
+    uint64_t h = 14695981039346656037ull;
+    h = fnv1a64Update(h, vertexGlsl);
+    h = fnv1a64Update(h, "\x01");
+    h = fnv1a64Update(h, fragmentGlsl);
+    h = fnv1a64Update(h, "\x02");
+    h = fnv1a64Update(h, impl_->deviceInfo.rendererName);
+    h = fnv1a64Update(h, "\x03");
+    h = fnv1a64Update(h, impl_->deviceInfo.apiVersion);
+    h = fnv1a64Update(h, "_es300_v2");
+    cacheFile = impl_->shaderCacheDir / (formatHex64(h) + ".bin");
+
+    std::ifstream ifs(cacheFile, std::ios::binary);
+    if (ifs.is_open()) {
+      uint32_t magic = 0;
+      uint32_t binFormat = 0;
+      uint32_t binLen = 0;
+      ifs.read(reinterpret_cast<char*>(&magic), sizeof(magic));
+      ifs.read(reinterpret_cast<char*>(&binFormat), sizeof(binFormat));
+      ifs.read(reinterpret_cast<char*>(&binLen), sizeof(binLen));
+      if (ifs.good() && magic == kShaderCacheMagic && binLen > 0 && binLen < 16u * 1024u * 1024u) {
+        std::vector<uint8_t> binData(binLen);
+        ifs.read(reinterpret_cast<char*>(binData.data()), static_cast<std::streamsize>(binLen));
+        if (ifs.good()) {
+          const GLuint cachedProg = glCreateProgram();
+          glProgramBinary(cachedProg, static_cast<GLenum>(binFormat), binData.data(),
+                          static_cast<GLsizei>(binLen));
+          GLint linked = 0;
+          glGetProgramiv(cachedProg, GL_LINK_STATUS, &linked);
+          if (linked) {
+            const uint32_t id = Impl::allocSlot(impl_->shaders, ShaderRecord{cachedProg, {}});
+            return ShaderHandle{id};
+          }
+          glDeleteProgram(cachedProg);
+        }
+      }
+    }
+  }
+#endif
+
   const GLuint vs = impl_->compileStage(GL_VERTEX_SHADER, vertexGlsl, outError);
   if (vs == 0) {
     return {};
@@ -1031,6 +1163,11 @@ ShaderHandle WebGl2RenderDevice::createShader(std::string_view vertexGlsl,
   }
 
   const GLuint prog = glCreateProgram();
+#ifndef __EMSCRIPTEN__
+  if (!cacheFile.empty()) {
+    glProgramParameteri(prog, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
+  }
+#endif
   glAttachShader(prog, vs);
   glAttachShader(prog, fs);
   glLinkProgram(prog);
@@ -1051,6 +1188,38 @@ ShaderHandle WebGl2RenderDevice::createShader(std::string_view vertexGlsl,
     glDeleteProgram(prog);
     return {};
   }
+
+#ifndef __EMSCRIPTEN__
+  if (!cacheFile.empty()) {
+    GLint binLen = 0;
+    glGetProgramiv(prog, GL_PROGRAM_BINARY_LENGTH, &binLen);
+    if (binLen > 0 && binLen < 16 * 1024 * 1024) {
+      std::vector<uint8_t> binData(static_cast<size_t>(binLen));
+      GLenum binFormat = 0;
+      GLsizei actualLen = 0;
+      glGetProgramBinary(prog, binLen, &actualLen, &binFormat, binData.data());
+      if (actualLen > 0) {
+        std::filesystem::path tmpFile = cacheFile;
+        tmpFile += ".tmp";
+        std::ofstream ofs(tmpFile, std::ios::binary | std::ios::trunc);
+        if (ofs.is_open()) {
+          const uint32_t magic = kShaderCacheMagic;
+          const uint32_t fmtU32 = static_cast<uint32_t>(binFormat);
+          const uint32_t lenU32 = static_cast<uint32_t>(actualLen);
+          ofs.write(reinterpret_cast<const char*>(&magic), sizeof(magic));
+          ofs.write(reinterpret_cast<const char*>(&fmtU32), sizeof(fmtU32));
+          ofs.write(reinterpret_cast<const char*>(&lenU32), sizeof(lenU32));
+          ofs.write(reinterpret_cast<const char*>(binData.data()), actualLen);
+          ofs.close();
+          if (ofs.good()) {
+            std::error_code ec;
+            std::filesystem::rename(tmpFile, cacheFile, ec);
+          }
+        }
+      }
+    }
+  }
+#endif
 
   const uint32_t id = Impl::allocSlot(impl_->shaders, ShaderRecord{prog, {}});
   return ShaderHandle{id};

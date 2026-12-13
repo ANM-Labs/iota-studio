@@ -32,6 +32,9 @@ object IotaNative {
 
     /** Returns empty string on success, or an error description. */
     external fun nativeLoadProjectBytes(bytes: ByteArray): String
+    external fun nativeSaveProjectToPath(path: String): String
+    external fun nativeNewBlankProject()
+    external fun nativeLoadSyntheticAudio()
 
     /** Returns empty string on success, or an error description. */
     external fun nativeLoadAudioFile(path: String): String
@@ -55,8 +58,34 @@ object IotaNative {
     external fun nativeSetPropertyInt(compIdx: Int, elemIdx: Int, effectIdx: Int, key: String, value: Int)
     external fun nativeSetPropertyBool(compIdx: Int, elemIdx: Int, effectIdx: Int, key: String, value: Boolean)
     external fun nativeSetPropertyColor(compIdx: Int, elemIdx: Int, effectIdx: Int, key: String, argb: Int)
+    external fun nativeSetPropertyVec2(compIdx: Int, elemIdx: Int, effectIdx: Int, key: String, x: Float, y: Float)
+    external fun nativeSetPropertyString(compIdx: Int, elemIdx: Int, effectIdx: Int, key: String, value: String)
+    external fun nativeSetPropertyMVar(
+        compIdx: Int,
+        elemIdx: Int,
+        effectIdx: Int,
+        key: String,
+        baseVal: Float,
+        measureWhat: String,
+        amount: Float,
+    )
+
+    external fun nativePushUndoSnapshot(label: String)
+    external fun nativeUndo(): Boolean
+    external fun nativeRedo(): Boolean
+    /** Returns [canUndo, canRedo, isDirty]. */
+    external fun nativeCanUndoRedo(): BooleanArray
+
+    external fun nativeAddLayer(compIdx: Int, typeName: String): String
+    external fun nativeDeleteLayer(compIdx: Int, elemIdx: Int, effectIdx: Int)
+    external fun nativeDuplicateLayer(compIdx: Int, elemIdx: Int, effectIdx: Int)
+    external fun nativeMoveLayer(compIdx: Int, elemIdx: Int, delta: Int)
+    external fun nativeAddInlineEffect(compIdx: Int, elemIdx: Int, effectTypeName: String): String
+    external fun nativeImportLocalAsset(filename: String, bytes: ByteArray): String
 
     external fun nativeOrbitCamera(deltaYawDeg: Float, deltaPitchDeg: Float)
     external fun nativeGetGpuInfo(): String
+    external fun nativeSetCacheDir(path: String)
+    external fun nativeGetErrorLog(): String
     external fun nativeShutdown()
 }

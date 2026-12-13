@@ -17,6 +17,7 @@
 
 #include "iota/rhi/rhi.hpp"
 
+#include <filesystem>
 #include <memory>
 #include <string>
 
@@ -33,6 +34,9 @@ class WebGl2RenderDevice final : public IRenderDevice {
 
   bool initialize(std::string* outError = nullptr);
   void shutdown();
+
+  /// Optional disk cache directory for compiled GLES 3.0 program binaries (native Android/GLES only).
+  void setShaderCacheDirectory(const std::filesystem::path& dir);
 
   [[nodiscard]] std::string_view backendName() const noexcept override { return "WebGL2 (GLES 3.0)"; }
 

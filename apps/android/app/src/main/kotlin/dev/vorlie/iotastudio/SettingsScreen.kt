@@ -8,7 +8,9 @@ import android.net.Uri
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -126,6 +129,7 @@ private val OpenSourceCredits = listOf(
 
 @Composable
 fun SettingsScreen(
+    windowMetrics: StudioWindowMetrics,
     settings: AppSettings,
     gpuInfo: String,
     renderResolution: String,
@@ -134,16 +138,33 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     var copiedDiag by remember { mutableStateOf(false) }
+    var showErrorLog by remember { mutableStateOf(false) }
+    val errorLogText = remember(showErrorLog) {
+        try {
+            IotaNative.nativeGetErrorLog()
+        } catch (_: Exception) {
+            ""
+        }
+    }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(SetBg)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .displayCutoutPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .displayCutoutPadding(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        Column(
+            modifier = Modifier
+                .then(
+                    if (windowMetrics.isTablet) Modifier.widthIn(max = windowMetrics.pageMaxWidth)
+                    else Modifier.fillMaxWidth()
+                )
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
         // Header
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -348,30 +369,77 @@ fun SettingsScreen(
                     DiagLine("GPU", gpuInfo)
 
                     Spacer(modifier = Modifier.height(4.dp))
-                    Surface(
-                        onClick = {
-                            val summary = buildString {
-                                appendLine("Iota Studio Android 0.1.0-alpha (Engine v2.4.0)")
-                                appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
-                                appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-                                appendLine("GPU: $gpuInfo")
-                                appendLine("Render: $renderResolution")
-                            }
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("Iota Diagnostics", summary))
-                            copiedDiag = true
-                        },
-                        color = SetBg,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, if (copiedDiag) SetAccent else SetBorder)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = if (copiedDiag) "Copied Diagnostics ✓" else "Copy Diagnostics for Bug Report",
-                            color = if (copiedDiag) SetAccent else SetText,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                        )
+                        Surface(
+                            onClick = {
+                                val logSnapshot = try {
+                                    IotaNative.nativeGetErrorLog()
+                                } catch (_: Exception) {
+                                    ""
+                                }
+                                val summary = buildString {
+                                    appendLine("Iota Studio Android 0.1.0-alpha (Engine v2.4.0)")
+                                    appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
+                                    appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+                                    appendLine("GPU: $gpuInfo")
+                                    appendLine("Render: $renderResolution")
+                                    if (logSnapshot.isNotBlank()) {
+                                        appendLine("--- Engine & Shader Log ---")
+                                        appendLine(logSnapshot)
+                                    }
+                                }
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("Iota Diagnostics", summary))
+                                copiedDiag = true
+                            },
+                            color = SetBg,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, if (copiedDiag) SetAccent else SetBorder)
+                        ) {
+                            Text(
+                                text = if (copiedDiag) "Copied Diagnostics ✓" else "Copy Diagnostics",
+                                color = if (copiedDiag) SetAccent else SetText,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                            )
+                        }
+
+                        Surface(
+                            onClick = { showErrorLog = !showErrorLog },
+                            color = SetBg,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, if (showErrorLog) SetAccent else SetBorder)
+                        ) {
+                            Text(
+                                text = if (showErrorLog) "Hide Shader Log" else "Engine & Shader Log",
+                                color = if (showErrorLog) SetAccent else SetMuted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+
+                    if (showErrorLog) {
+                        Surface(
+                            color = SetBg,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, SetBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = errorLogText.ifBlank { "No shader/engine errors recorded." },
+                                color = if (errorLogText.isBlank()) SetMuted else Color(0xFFFF9E9E),
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                lineHeight = 14.sp,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -470,6 +538,7 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
         }
+    }
     }
 }
 
