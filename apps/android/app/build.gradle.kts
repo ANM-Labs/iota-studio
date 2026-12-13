@@ -22,8 +22,8 @@ val abiList = (findProperty("IOTA_ABIS") as? String)
   ?.filter { it.isNotEmpty() }
   ?: listOf("arm64-v8a", "x86_64")
 
-val resolvedVersionCode = (findProperty("IOTA_VERSION_CODE") as? String)?.toIntOrNull() ?: 2
-val resolvedVersionName = (findProperty("IOTA_VERSION_NAME") as? String)?.takeIf { it.isNotBlank() } ?: "2.5.0"
+val resolvedVersionCode = (findProperty("IOTA_VERSION_CODE") as? String)?.toIntOrNull() ?: 5
+val resolvedVersionName = (findProperty("IOTA_VERSION_NAME") as? String)?.takeIf { it.isNotBlank() } ?: "2.6.0"
 
 android {
   namespace = "dev.vorlie.iotastudio"
