@@ -508,6 +508,100 @@ void drawCustomShadersPage(DocsPanelActions& actions) {
   ImGui::EndChild();
 }
 
+void drawLuaScriptingPage(DocsPanelActions& actions) {
+  ImGui::TextColored(ImVec4(0.65f, 0.85f, 1.0f, 1.0f), "Lua 5.4 Scripting & Live Shader Hook");
+  ImGui::Separator();
+  ImGui::TextWrapped(
+      "Iota Studio embeds a sandboxed Lua 5.4 runtime with two modes inside View -> Script Editor (and the Scripts "
+      "menu): (1) one-shot Automation Scripts that mutate the live project with single-step Ctrl+Z Undo and automatic "
+      "rollback on error, and (2) a per-frame Live Shader Hook (on_frame(ctx)) saved inside .iota projects that feeds "
+      "custom uniforms straight into GLSL CustomShaders in both live preview and offline MP4 export.");
+  ImGui::Spacing();
+
+  const ImGuiTableFlags tflags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+                                 ImGuiTableFlags_SizingStretchProp;
+
+  ImGui::TextColored(ImVec4(0.65f, 0.92f, 0.78f, 1.0f), "1. Automation Scripts & Bundled Starters");
+  ImGui::TextWrapped(
+      "Opening Scripts -> Open Script Editor... (or Set Up Scripts Folder...) prompts for a user scripts folder on "
+      "first use and can install 6 starter scripts:");
+  if (ImGui::BeginTable("##lua_starters_tbl", 2, tflags)) {
+    ImGui::TableSetupColumn("Starter Script", ImGuiTableColumnFlags_WidthStretch, 0.32f);
+    ImGui::TableSetupColumn("What It Does", ImGuiTableColumnFlags_WidthStretch, 0.68f);
+    ImGui::TableHeadersRow();
+    struct Row { const char* name; const char* desc; };
+    static constexpr Row kRows[] = {
+        {"retime_outro.lua", "Shifts outro keyframes, markers, and trimmed layer out-points to match audio.duration()."},
+        {"fit_to_audio.lua", "Sets work area to [0, audio.duration()] and extends full-track layers."},
+        {"markers_from_bpm.lua", "Drops timeline markers every N bars from a BPM + offset."},
+        {"shift_after_playhead.lua", "Shifts keyframes & markers at or after audio.time() by a signed offset."},
+        {"batch_accent_color.lua", "Updates accent RGBA color across Bars, ParticleForm, Particles, and Text layers."},
+        {"scene_summary.lua", "Read-only diagnostic logging comps, layers, trim points, and tracks to the Console."},
+    };
+    for (const auto& r : kRows) {
+      ImGui::TableNextRow();
+      ImGui::TableSetColumnIndex(0);
+      ImGui::TextUnformatted(r.name);
+      ImGui::TableSetColumnIndex(1);
+      ImGui::TextWrapped("%s", r.desc);
+    }
+    ImGui::EndTable();
+  }
+
+  ImGui::Spacing();
+  ImGui::TextUnformatted("Automation API Reference (1-based indices):");
+  if (ImGui::BeginTable("##lua_auto_api_tbl", 2, tflags)) {
+    ImGui::TableSetupColumn("API", ImGuiTableColumnFlags_WidthStretch, 0.42f);
+    ImGui::TableSetupColumn("Description", ImGuiTableColumnFlags_WidthStretch, 0.58f);
+    ImGui::TableHeadersRow();
+    struct Row { const char* api; const char* desc; };
+    static constexpr Row kApi[] = {
+        {"audio.duration() / time() / sampleRate() / title()", "Read loaded audio track duration, playhead seconds, sample rate, and title."},
+        {"project.workArea() / setWorkArea(s, e [, loop])", "Query or set timeline work area bounds and loop state."},
+        {"project.markers() / addMarker(t, lbl [, col]) / shiftMarkers(fromT, dt)", "Inspect, add, shift, or clearMarkers() timeline markers."},
+        {"project.comp([idxOrName]) / compCount()", "Access composition object (comp:layers(), findLayer(name), addLayer(type))."},
+        {"layer:inPoint() / outPoint() / setInPoint(t) / setOutPoint(t)", "Read or trim layer timeline bounds; also visible()/setVisible(b)."},
+        {"layer:get(k) / set(k, v) / setColor(k, r, g, b [, a]) / setVec2(k, x, y)", "Read or edit any property, color, vec2, or shaderCode()/setShaderCode(src)."},
+        {"keyframes.shift(fromT, dt [, comp]) / scale(s, e, newE [, comp])", "Retime or proportionally stretch keyframes; also set(...) and clear(...)."},
+        {"log(...) / print(...) / warn(...)", "Print messages to the Script Editor Console."},
+    };
+    for (const auto& r : kApi) {
+      ImGui::TableNextRow();
+      ImGui::TableSetColumnIndex(0);
+      ImGui::TextUnformatted(r.api);
+      ImGui::TableSetColumnIndex(1);
+      ImGui::TextWrapped("%s", r.desc);
+    }
+    ImGui::EndTable();
+  }
+
+  ImGui::Spacing();
+  ImGui::TextColored(ImVec4(0.65f, 0.92f, 0.78f, 1.0f), "2. Live Shader Hook (on_frame(ctx))");
+  ImGui::TextWrapped(
+      "Switch to the 'Live Shader Hook (on_frame)' tab in Script Editor and click 'Apply Live (Ctrl+Enter)'. "
+      "Any CustomShader layer can declare matching uniforms (e.g. uniform float u_outro; uniform float u_energy;) "
+      "and receive values computed by Lua every frame (200k-instruction sandbox budget).");
+
+  static constexpr const char* kLiveSnippet =
+      "function on_frame(ctx)\n"
+      "  local outro = 0.0\n"
+      "  if ctx.duration > 5.0 and ctx.time > (ctx.duration - 5.0) then\n"
+      "    outro = math.min(1.0, (ctx.time - (ctx.duration - 5.0)) / 5.0)\n"
+      "  end\n"
+      "  shader.setFloat(\"u_outro\", outro)\n"
+      "  shader.setFloat(\"u_energy\", ctx.beat * 0.5 + ctx.r1 * 0.5)\n"
+      "end\n";
+  if (ImGui::Button("Copy Live Shader Hook Example")) {
+    ImGui::SetClipboardText(kLiveSnippet);
+    actions.copiedSnippet = "Live Shader Hook (on_frame) Example";
+  }
+  ImGui::Spacing();
+  if (ImGui::BeginChild("##lua_live_sample", ImVec2(0.0f, 130.0f), ImGuiChildFlags_Borders)) {
+    ImGui::TextUnformatted(kLiveSnippet);
+  }
+  ImGui::EndChild();
+}
+
 void drawShortcutsPage() {
   ImGui::TextColored(ImVec4(0.65f, 0.85f, 1.0f, 1.0f), "Studio Keyboard & Mouse Shortcuts");
   ImGui::Separator();
@@ -613,6 +707,8 @@ void drawSearchResultsPage(std::string_view query, DocsPanelState& state, DocsPa
       {DocsTopic::CustomShaders, "Custom Shaders (GLSL) & @param Library",
        "glsl shader @param uniform u_time u_resolution u_beat u_soundkeys u_hdrgain u_opacity "
        "s_blur s_glow water droplets aurora borealis two-pass precomp built-in shaders"},
+      {DocsTopic::LuaScripting, "Lua 5.4 Scripting & Live Shader Hook",
+       "lua script automation retime outro keyframes shift markers workarea on_frame shader.setFloat u_outro"},
       {DocsTopic::Shortcuts, "Keyboard & Mouse Shortcuts",
        "shortcut hotkey f1 f2 f3 f9 ctrl+shift+d ctrl+shift+k j k p s r t u alt+drag shift+drag"},
   };
@@ -816,6 +912,7 @@ void renderDocsPanel(bool& showPanel, DocsPanelState& state, DocsPanelActions& a
     selectTopic("Audio Reactivity (MVar)", DocsTopic::AudioReactivity);
     selectTopic("Text Tokens & URIs", DocsTopic::TextTokensAndUris);
     selectTopic("Custom Shaders (GLSL)", DocsTopic::CustomShaders);
+    selectTopic("Lua 5.4 Scripting", DocsTopic::LuaScripting);
     selectTopic("Keyboard Shortcuts", DocsTopic::Shortcuts);
     ImGui::Separator();
 
@@ -860,6 +957,9 @@ void renderDocsPanel(bool& showPanel, DocsPanelState& state, DocsPanelActions& a
           break;
         case DocsTopic::CustomShaders:
           drawCustomShadersPage(actions);
+          break;
+        case DocsTopic::LuaScripting:
+          drawLuaScriptingPage(actions);
           break;
         case DocsTopic::Shortcuts:
           drawShortcutsPage();

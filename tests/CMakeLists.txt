@@ -30,6 +30,7 @@ add_executable(iota_tests
   test_shape_and_masks.cpp
   test_perf_metrics.cpp
   test_discord_presence.cpp
+  test_lua_script.cpp
 )
 
 target_link_libraries(iota_tests
@@ -37,6 +38,7 @@ target_link_libraries(iota_tests
     iota_core
     iota_model
     iota_preset_io
+    iota_script
     iota_dsp
     iota_audio
     iota_rhi

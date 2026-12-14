@@ -28,6 +28,7 @@
 #include "iota/engine/shake_eval.hpp"
 #include "iota/engine/twitch_eval.hpp"
 #include "iota/engine/video_decoder.hpp"
+#include "iota/script/lua_engine.hpp"
 
 #ifdef _MSC_VER
 #pragma warning(push, 0)
@@ -1036,6 +1037,7 @@ struct SceneRenderer::Impl {
   FontAtlasCache fontCache;
   iota::dsp::MVarEvaluator mvarEval;
   iota::dsp::SoundKeysProcessor soundKeysProc;
+  iota::script::LiveScriptRuntime liveScriptRuntime;
   struct AnalyzerEvalCache {
     bool valid = false;
     bool pausedSettled = false;
@@ -4650,6 +4652,22 @@ struct SceneRenderer::Impl {
         }
       }
     }
+    for (const auto& [uName, uVal] : liveScriptRuntime.uniforms()) {
+      switch (uVal.kind) {
+        case iota::script::ScriptUniformValue::Kind::Float:
+          device->setUniformFloat(sh, uName, uVal.f[0]);
+          break;
+        case iota::script::ScriptUniformValue::Kind::Vec2:
+          device->setUniformVec2(sh, uName, uVal.f[0], uVal.f[1]);
+          break;
+        case iota::script::ScriptUniformValue::Kind::Vec4:
+          device->setUniformVec4(sh, uName, uVal.f[0], uVal.f[1], uVal.f[2], uVal.f[3]);
+          break;
+        case iota::script::ScriptUniformValue::Kind::Int:
+          device->setUniformInt(sh, uName, uVal.i);
+          break;
+      }
+    }
     device->drawIndexed(iota::rhi::PrimitiveTopology::Triangles, scratchVerts, scratchIndices);
     if (stats) stats->drawCalls += 1;
 
@@ -5614,6 +5632,26 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
   mctx.isPlaying = audio.isPlaying();
   mctx.isExporting = timing.isExporting;
   mctx.frameCounter = static_cast<uint32_t>(timing.totalTimeSec * 60.0);
+
+  if (project.metadata.liveScriptEnabled && !project.metadata.liveScriptCode.empty()) {
+    iota::script::LiveFrameContext liveCtx;
+    liveCtx.timeSec = queryTime;
+    liveCtx.dtSec = timing.dt;
+    liveCtx.durationSec = mctx.trackDurationSec;
+    liveCtx.beat = mctx.beat;
+    liveCtx.soundKeys = mctx.soundKeys;
+    liveCtx.bars = impl_->analyzers[0].lastResult().smoothedBars;
+    liveCtx.workAreaStartSec = std::max(0.0, project.metadata.workAreaStartSec);
+    liveCtx.workAreaEndSec = project.metadata.workAreaEndSec >= 0.0
+                                 ? project.metadata.workAreaEndSec
+                                 : std::max(liveCtx.workAreaStartSec, mctx.trackDurationSec);
+    liveCtx.markers = &project.metadata.markers;
+    liveCtx.isPlaying = mctx.isPlaying;
+    liveCtx.isExporting = mctx.isExporting;
+    impl_->liveScriptRuntime.evaluateFrame(project.metadata.liveScriptCode, liveCtx);
+  } else {
+    impl_->liveScriptRuntime.clear();
+  }
 
   const double globalTrackDur = audio.durationSeconds();
   bool cycleDetected = false;

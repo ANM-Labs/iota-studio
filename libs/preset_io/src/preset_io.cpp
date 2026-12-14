@@ -443,7 +443,7 @@ bool hasNonDefaultMetadata(const iota::model::ProjectMetadata& m) noexcept {
          !m.mainCompositionId.empty() ||
          !m.assetFolders.empty() || !m.customFolders.empty() || !m.audioAssets.empty() ||
          m.workAreaStartSec >= 0.0 || m.workAreaEndSec >= 0.0 || !m.workAreaLoop ||
-         !m.markers.empty();
+         !m.markers.empty() || m.liveScriptEnabled || !m.liveScriptCode.empty();
 }
 
 } // namespace
@@ -530,6 +530,8 @@ std::optional<iota::model::Project> parseProjectJsonString(
         pm.workAreaStartSec = metaIt->value("workAreaStartSec", pm.workAreaStartSec);
         pm.workAreaEndSec = metaIt->value("workAreaEndSec", pm.workAreaEndSec);
         pm.workAreaLoop = metaIt->value("workAreaLoop", pm.workAreaLoop);
+        pm.liveScriptEnabled = metaIt->value("liveScriptEnabled", pm.liveScriptEnabled);
+        pm.liveScriptCode = metaIt->value("liveScriptCode", pm.liveScriptCode);
         if (auto mkIt = metaIt->find("markers"); mkIt != metaIt->end() && mkIt->is_array()) {
           for (const auto& mj : *mkIt) {
             if (!mj.is_object()) continue;
@@ -590,6 +592,8 @@ std::string serializeProjectToJsonString(const iota::model::Project& project, in
       if (pm.workAreaStartSec >= 0.0) meta["workAreaStartSec"] = pm.workAreaStartSec;
       if (pm.workAreaEndSec >= 0.0) meta["workAreaEndSec"] = pm.workAreaEndSec;
       if (!pm.workAreaLoop) meta["workAreaLoop"] = pm.workAreaLoop;
+      if (pm.liveScriptEnabled) meta["liveScriptEnabled"] = pm.liveScriptEnabled;
+      if (!pm.liveScriptCode.empty()) meta["liveScriptCode"] = pm.liveScriptCode;
       if (!pm.markers.empty()) {
         Json markersArr = Json::array();
         for (const auto& mk : pm.markers) {

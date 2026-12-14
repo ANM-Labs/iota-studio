@@ -53,6 +53,11 @@ export const DOCS_NAV: DocsNavItem[] = [
     summary: 'GLSL 450 uniforms, canvas-below Post-FX, and OKLab / linear RGB color palettes.',
   },
   {
+    title: 'Lua 5.4 Scripting',
+    href: '/docs/scripting/',
+    summary: 'Sandboxed Lua automation scripts, 6 starter macros, and per-frame on_frame(ctx) GLSL shader uniforms.',
+  },
+  {
     title: 'MCP & Live Bridge',
     href: '/docs/mcp/',
     summary: 'Opt-in stdio MCP server (iota_mcp), Live Studio Bridge IPC, and safe working copies.',

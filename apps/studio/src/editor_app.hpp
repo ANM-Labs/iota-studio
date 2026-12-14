@@ -21,6 +21,7 @@
 #include "perf_overlay.hpp"
 #include "platform_desktop.hpp"
 #include "project_manager_modal.hpp"
+#include "script_editor_panel.hpp"
 #include "shader_editor_panel.hpp"
 #include "timeline_panel.hpp"
 #include "update_modal.hpp"
@@ -96,6 +97,10 @@ class EditorApp {
   void drawDocsPanel();
   void drawWelcomePanel();
   void drawShaderEditorPanel();
+  void drawScriptEditorPanel();
+  void drawScriptsFolderSetupModal();
+  void runLuaScriptAndApply(std::string_view code, const std::string& label);
+  void openScriptsFolderPickerAndSave(bool installStarters);
   void openShaderInEditor(std::string_view assetName);
   void openDocsForElement(iota::model::ElementType type);
   void openExternalUrl(const std::string& url);
@@ -197,6 +202,11 @@ class EditorApp {
   WelcomePanelState welcomePanelState_;
   bool showShaderEditorPanel_ = false;
   ShaderEditorPanel shaderEditor_;
+  bool showScriptEditorPanel_ = false;
+  ScriptEditorPanel scriptEditor_;
+  bool showScriptsFolderSetupModal_ = false;
+  bool pendingOpenScriptEditorAfterSetup_ = false;
+  bool pendingInstallStarters_ = true;
   ImFont* codeFont_ = nullptr;
   bool showSoundKeysPanel_ = true;
   bool showAssetBrowserPanel_ = true;

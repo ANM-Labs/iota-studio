@@ -148,6 +148,13 @@ FetchContent_Declare(
   GIT_TAG 50cf9231acc1a1e32ee9f00ca274bbe5990e2c4f
 )
 
+FetchContent_Declare(
+  lua
+  GIT_REPOSITORY https://github.com/lua/lua.git
+  GIT_TAG v5.4.7
+  GIT_SHALLOW TRUE
+)
+
 if(ANDROID)
   FetchContent_MakeAvailable(
     nlohmann_json
@@ -156,6 +163,7 @@ if(ANDROID)
     kissfft
     miniz
     stb
+    lua
   )
 elseif(EMSCRIPTEN)
   FetchContent_MakeAvailable(
@@ -167,6 +175,7 @@ elseif(EMSCRIPTEN)
     miniz
     stb
     imgui_color_text_edit
+    lua
   )
 
   # Emscripten contrib.glfw3 port provides GLFW 3.4 APIs + HiDPI canvas support.
@@ -185,6 +194,7 @@ else()
     stb
     doctest
     imgui_color_text_edit
+    lua
   )
 endif()
 
@@ -241,6 +251,51 @@ target_include_directories(kissfft_real SYSTEM PUBLIC
 target_compile_definitions(kissfft_real PUBLIC kiss_fft_scalar=float)
 if(UNIX AND NOT APPLE)
   target_link_libraries(kissfft_real PRIVATE m)
+endif()
+
+add_library(lua54 STATIC
+  "${lua_SOURCE_DIR}/lapi.c"
+  "${lua_SOURCE_DIR}/lauxlib.c"
+  "${lua_SOURCE_DIR}/lbaselib.c"
+  "${lua_SOURCE_DIR}/lcode.c"
+  "${lua_SOURCE_DIR}/lcorolib.c"
+  "${lua_SOURCE_DIR}/lctype.c"
+  "${lua_SOURCE_DIR}/ldblib.c"
+  "${lua_SOURCE_DIR}/ldebug.c"
+  "${lua_SOURCE_DIR}/ldo.c"
+  "${lua_SOURCE_DIR}/ldump.c"
+  "${lua_SOURCE_DIR}/lfunc.c"
+  "${lua_SOURCE_DIR}/lgc.c"
+  "${lua_SOURCE_DIR}/linit.c"
+  "${lua_SOURCE_DIR}/liolib.c"
+  "${lua_SOURCE_DIR}/llex.c"
+  "${lua_SOURCE_DIR}/lmathlib.c"
+  "${lua_SOURCE_DIR}/lmem.c"
+  "${lua_SOURCE_DIR}/loadlib.c"
+  "${lua_SOURCE_DIR}/lobject.c"
+  "${lua_SOURCE_DIR}/lopcodes.c"
+  "${lua_SOURCE_DIR}/loslib.c"
+  "${lua_SOURCE_DIR}/lparser.c"
+  "${lua_SOURCE_DIR}/lstate.c"
+  "${lua_SOURCE_DIR}/lstring.c"
+  "${lua_SOURCE_DIR}/lstrlib.c"
+  "${lua_SOURCE_DIR}/ltable.c"
+  "${lua_SOURCE_DIR}/ltablib.c"
+  "${lua_SOURCE_DIR}/ltm.c"
+  "${lua_SOURCE_DIR}/lundump.c"
+  "${lua_SOURCE_DIR}/lutf8lib.c"
+  "${lua_SOURCE_DIR}/lvm.c"
+  "${lua_SOURCE_DIR}/lzio.c"
+)
+target_include_directories(lua54 SYSTEM PUBLIC "${lua_SOURCE_DIR}")
+if(MSVC)
+  target_compile_options(lua54 PRIVATE /W0 /utf-8)
+  target_compile_definitions(lua54 PRIVATE _CRT_SECURE_NO_WARNINGS)
+else()
+  target_compile_options(lua54 PRIVATE -w)
+endif()
+if(UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
+  target_link_libraries(lua54 PRIVATE m)
 endif()
 
 function(iota_configure_target target_name)
@@ -376,6 +431,7 @@ endif()
 add_subdirectory(libs/core)
 add_subdirectory(libs/model)
 add_subdirectory(libs/preset_io)
+add_subdirectory(libs/script)
 add_subdirectory(libs/dsp)
 add_subdirectory(libs/audio)
 add_subdirectory(libs/rhi)

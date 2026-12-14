@@ -38,6 +38,7 @@ target_link_libraries(iota_engine
     iota_audio
     iota_rhi
   PRIVATE
+    iota_script
     stb_hdr
 )
 

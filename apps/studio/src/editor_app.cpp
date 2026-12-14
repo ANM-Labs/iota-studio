@@ -218,6 +218,9 @@ bool EditorApp::initialize(bool headlessSmokeTest) {
   loadBundledTemplateCatalog();
   if (!isSmokeTest_) {
     projectLibrary_.load(iota::preset_io::ProjectLibrary::defaultRegistryPath());
+    if (!projectLibrary_.scriptsDirectory().empty()) {
+      scriptEditor_.setScriptsDirectory(iota::core::pathFromUtf8(projectLibrary_.scriptsDirectory()));
+    }
     if (!projectLibrary_.welcomeShown() || projectLibrary_.showWelcomeOnStartup()) {
       showWelcomePanel_ = true;
       welcomePanelState_.focusRequested = true;
@@ -587,6 +590,7 @@ void EditorApp::tickFrame() {
   drawAssetBrowserPanel();
   drawInspectorPanel();
   drawShaderEditorPanel();
+  drawScriptEditorPanel();
   drawDocsPanel();
   drawWelcomePanel();
   drawAudioTimelinePanel();
@@ -597,6 +601,7 @@ void EditorApp::tickFrame() {
 #endif
   drawUpdateModal();
   drawVizImportNoticeModal();
+  drawScriptsFolderSetupModal();
 
 #ifndef __EMSCRIPTEN__
   {
@@ -717,7 +722,7 @@ int EditorApp::runSmokeTest() {
 
 void EditorApp::handleShortcuts() {
   ImGuiIO& io = ImGui::GetIO();
-  if (io.WantTextInput || shaderEditor_.isFocused()) return;
+  if (io.WantTextInput || shaderEditor_.isFocused() || scriptEditor_.isFocused()) return;
 
   if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S)) {
     saveProjectAsDialog("iota");
@@ -1737,10 +1742,80 @@ void EditorApp::drawMenuBar() {
     ImGui::MenuItem("Project Panel", nullptr, &showAssetBrowserPanel_);
     ImGui::MenuItem("Sound Keys Panel", nullptr, &showSoundKeysPanel_);
     ImGui::MenuItem("Shader Editor", nullptr, &showShaderEditorPanel_);
+    ImGui::MenuItem("Script Editor", nullptr, &showScriptEditorPanel_);
     ImGui::MenuItem("Documentation Panel\tF1", nullptr, &showDocsPanel_);
     ImGui::Separator();
     if (ImGui::MenuItem("Reset Dock Layout")) {
       requestResetDockLayout_ = true;
+    }
+    ImGui::EndMenu();
+  }
+
+  if (ImGui::BeginMenu("Scripts")) {
+    const bool hasScriptsDir = !projectLibrary_.scriptsDirectory().empty();
+    if (!hasScriptsDir) {
+      if (ImGui::MenuItem("Set Up Scripts Folder...")) {
+        pendingOpenScriptEditorAfterSetup_ = false;
+        showScriptsFolderSetupModal_ = true;
+      }
+      if (ImGui::MenuItem("Open Script Editor...")) {
+        pendingOpenScriptEditorAfterSetup_ = true;
+        showScriptsFolderSetupModal_ = true;
+      }
+    } else {
+      const auto dir = iota::core::pathFromUtf8(projectLibrary_.scriptsDirectory());
+      std::error_code ec;
+      std::vector<std::filesystem::path> luaFiles;
+      if (std::filesystem::exists(dir, ec)) {
+        for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+          if (entry.is_regular_file(ec)) {
+            std::string ext = iota::core::pathToUtf8(entry.path().extension());
+            for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (ext == ".lua") luaFiles.push_back(entry.path());
+          }
+        }
+        std::sort(luaFiles.begin(), luaFiles.end(), [](const auto& a, const auto& b) {
+          return iota::core::pathToUtf8(a.filename()) < iota::core::pathToUtf8(b.filename());
+        });
+      }
+
+      if (luaFiles.empty()) {
+        ImGui::TextDisabled("No .lua scripts in folder");
+      } else {
+        for (const auto& f : luaFiles) {
+          const std::string fname = iota::core::pathToUtf8(f.filename());
+          if (ImGui::MenuItem(fname.c_str())) {
+            std::ifstream in(f, std::ios::binary | std::ios::ate);
+            if (in.is_open()) {
+              const auto sz = in.tellg();
+              std::string code(sz > 0 ? static_cast<size_t>(sz) : 0, '\0');
+              in.seekg(0, std::ios::beg);
+              if (sz > 0) in.read(code.data(), sz);
+              runLuaScriptAndApply(code, fname);
+            }
+          }
+        }
+      }
+
+      ImGui::Separator();
+      if (ImGui::MenuItem("Open Script Editor...")) {
+        showScriptEditorPanel_ = true;
+      }
+      if (ImGui::MenuItem("Install Starter Scripts")) {
+        const int n = iota::script::installStarterScripts(dir, false);
+        scriptEditor_.refreshFileList();
+        statusBanner_ = n > 0
+            ? ("Installed " + std::to_string(n) + " starter script(s) to " + iota::core::pathToUtf8(dir))
+            : "All starter scripts already exist in scripts folder.";
+      }
+      if (ImGui::MenuItem("Reset Starter Scripts")) {
+        const int n = iota::script::installStarterScripts(dir, true);
+        scriptEditor_.refreshFileList();
+        statusBanner_ = "Reset " + std::to_string(n) + " starter script(s) in " + iota::core::pathToUtf8(dir);
+      }
+      if (ImGui::MenuItem("Change Scripts Folder...")) {
+        openScriptsFolderPickerAndSave(false);
+      }
     }
     ImGui::EndMenu();
   }
@@ -4336,6 +4411,127 @@ void EditorApp::drawShaderEditorPanel() {
   if (!actions.requestOpenUrl.empty()) {
     openExternalUrl(actions.requestOpenUrl);
   }
+}
+
+void EditorApp::runLuaScriptAndApply(std::string_view code, const std::string& label) {
+  iota::script::ScriptContext ctx;
+  ctx.project = &project_;
+  ctx.activeCompIndex = selectedCompIdx_;
+  ctx.selectedElemIndex = selectedElemIdx_;
+  ctx.playheadTimeSec = audio_.hasTrack() ? audio_.currentTimeSeconds() : totalTimeSec_;
+  ctx.audioDurationSec = audio_.hasTrack() ? audio_.durationSeconds() : 0.0;
+  ctx.audioSampleRate = audio_.hasTrack() ? audio_.sampleRate() : 44100;
+  ctx.audioChannels = 2;
+  ctx.audioTitle = audio_.hasTrack() ? audio_.currentTitle() : "";
+
+  const auto result = iota::script::runScript(code, ctx, label);
+  scriptEditor_.appendRunResult(result, label);
+
+  if (!result.ok) {
+    statusBanner_ = "Script error (" + label + "): " + result.error;
+    return;
+  }
+
+  if (result.mutated) {
+    clampSelectionToProject();
+    renderer_.invalidateLocalAssets();
+    pushUndoState("Run Script: " + label);
+  }
+  statusBanner_ = result.mutated
+      ? ("Script '" + label + "' applied (" + std::to_string(static_cast<int>(result.elapsedMs)) + " ms)")
+      : ("Script '" + label + "' finished (" + std::to_string(static_cast<int>(result.elapsedMs)) + " ms)");
+}
+
+void EditorApp::openScriptsFolderPickerAndSave(bool installStarters) {
+  auto chosen = platform::showSelectFolderDialog(window_, "Choose Iota Studio Scripts Folder");
+  if (!chosen.has_value()) {
+    return;
+  }
+  std::error_code ec;
+  std::filesystem::create_directories(*chosen, ec);
+  projectLibrary_.setScriptsDirectory(iota::core::pathToUtf8(*chosen));
+  projectLibrary_.save(iota::preset_io::ProjectLibrary::defaultRegistryPath());
+  scriptEditor_.setScriptsDirectory(*chosen);
+  int installed = 0;
+  if (installStarters) {
+    installed = iota::script::installStarterScripts(*chosen, false);
+    scriptEditor_.refreshFileList();
+  }
+  statusBanner_ = "Scripts folder set to " + iota::core::pathToUtf8(*chosen) +
+      (installed > 0 ? (" (installed " + std::to_string(installed) + " starter scripts)") : "");
+  if (pendingOpenScriptEditorAfterSetup_) {
+    showScriptEditorPanel_ = true;
+    pendingOpenScriptEditorAfterSetup_ = false;
+  }
+}
+
+void EditorApp::drawScriptEditorPanel() {
+  ScriptEditorActions actions;
+  scriptEditor_.render(project_, showScriptEditorPanel_, codeFont_, actions);
+  if (actions.requestRun) {
+    runLuaScriptAndApply(actions.runCode, actions.runChunkName);
+  }
+  if (actions.requestChangeFolder) {
+    openScriptsFolderPickerAndSave(false);
+  }
+  if (actions.liveScriptModified) {
+    pushUndoState("Edit Live Script");
+  }
+  if (!actions.statusMessage.empty()) {
+    statusBanner_ = actions.statusMessage;
+  }
+}
+
+void EditorApp::drawScriptsFolderSetupModal() {
+  if (showScriptsFolderSetupModal_) {
+    ImGui::OpenPopup("Choose Scripts Folder");
+    showScriptsFolderSetupModal_ = false;
+  }
+
+  if (!ImGui::BeginPopupModal("Choose Scripts Folder", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    return;
+  }
+
+  ImGui::TextWrapped(
+      "Choose a folder where Iota Studio will store and load your Lua (.lua) automation scripts.");
+  ImGui::Spacing();
+  ImGui::Checkbox("Install 6 bundled starter scripts (retime_outro.lua, fit_to_audio.lua, etc.)",
+                  &pendingInstallStarters_);
+  ImGui::Spacing();
+
+  if (ImGui::Button("Choose Folder...", ImVec2(150.0f, 0.0f))) {
+    const bool starters = pendingInstallStarters_;
+    ImGui::CloseCurrentPopup();
+    openScriptsFolderPickerAndSave(starters);
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Use Default Folder", ImVec2(160.0f, 0.0f))) {
+    const auto defDir = iota::preset_io::ProjectLibrary::defaultScriptsDirectory();
+    std::error_code ec;
+    std::filesystem::create_directories(defDir, ec);
+    projectLibrary_.setScriptsDirectory(iota::core::pathToUtf8(defDir));
+    projectLibrary_.save(iota::preset_io::ProjectLibrary::defaultRegistryPath());
+    scriptEditor_.setScriptsDirectory(defDir);
+    int installed = 0;
+    if (pendingInstallStarters_) {
+      installed = iota::script::installStarterScripts(defDir, false);
+      scriptEditor_.refreshFileList();
+    }
+    statusBanner_ = "Scripts folder set to " + iota::core::pathToUtf8(defDir) +
+        (installed > 0 ? (" (installed " + std::to_string(installed) + " starter scripts)") : "");
+    if (pendingOpenScriptEditorAfterSetup_) {
+      showScriptEditorPanel_ = true;
+      pendingOpenScriptEditorAfterSetup_ = false;
+    }
+    ImGui::CloseCurrentPopup();
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Cancel", ImVec2(90.0f, 0.0f))) {
+    pendingOpenScriptEditorAfterSetup_ = false;
+    ImGui::CloseCurrentPopup();
+  }
+
+  ImGui::EndPopup();
 }
 
 void EditorApp::drawDocsPanel() {
