@@ -1808,6 +1808,11 @@ void EditorApp::drawMenuBar() {
             ? ("Installed " + std::to_string(n) + " starter script(s) to " + iota::core::pathToUtf8(dir))
             : "All starter scripts already exist in scripts folder.";
       }
+      if (ImGui::MenuItem("Reset Starter Scripts")) {
+        const int n = iota::script::installStarterScripts(dir, true);
+        scriptEditor_.refreshFileList();
+        statusBanner_ = "Reset " + std::to_string(n) + " starter script(s) in " + iota::core::pathToUtf8(dir);
+      }
       if (ImGui::MenuItem("Change Scripts Folder...")) {
         openScriptsFolderPickerAndSave(false);
       }

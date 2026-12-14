@@ -461,6 +461,51 @@ int luaLayerDuplicate(lua_State* L) {
   return 1;
 }
 
+int shiftEffectsVector(std::vector<iota::model::Element>& effects,
+                       double threshold,
+                       double delta) {
+  int shifted = 0;
+  for (auto& fx : effects) {
+    if (fx.props.find("inPointSec") != nullptr) {
+      const double v = static_cast<double>(fx.props.getFloat("inPointSec", 0.0f));
+      if (v >= threshold - 1e-6) {
+        const float nv = static_cast<float>(std::max(0.0, v + delta));
+        fx.props.setFloat("inPointSec", nv, 0.0f, 3600.0f, "9_timeline");
+        ++shifted;
+      }
+    }
+    if (fx.props.find("outPointSec") != nullptr) {
+      const double v = static_cast<double>(fx.props.getFloat("outPointSec", -1.0f));
+      if (v >= 0.0 && v >= threshold - 1e-6) {
+        const float nv = static_cast<float>(std::max(0.0, v + delta));
+        fx.props.setFloat("outPointSec", nv, -1.0f, 3600.0f, "9_timeline");
+        ++shifted;
+      }
+    }
+  }
+  return shifted;
+}
+
+int luaLayerEffectCount(lua_State* L) {
+  auto* st = getState(L);
+  auto [ci, ei] = extractLayerCoords(L, 1);
+  const auto& el = requireLayer(L, ci, ei, st);
+  lua_pushinteger(L, static_cast<lua_Integer>(el.effects.size()));
+  return 1;
+}
+
+int luaLayerShiftEffectTimings(lua_State* L) {
+  auto* st = getState(L);
+  auto [ci, ei] = extractLayerCoords(L, 1);
+  const double threshold = static_cast<double>(luaL_checknumber(L, 2));
+  const double delta = static_cast<double>(luaL_checknumber(L, 3));
+  auto& el = requireLayer(L, ci, ei, st);
+  const int shifted = shiftEffectsVector(el.effects, threshold, delta);
+  if (shifted > 0) st->mutated = true;
+  lua_pushinteger(L, shifted);
+  return 1;
+}
+
 int luaLayerRemove(lua_State* L) {
   auto* st = getState(L);
   auto [ci, ei] = extractLayerCoords(L, 1);
@@ -516,6 +561,8 @@ void pushLayerObject(lua_State* L, int compIdx0, int elemIdx0, const iota::model
       {"setShaderCode", luaLayerSetShaderCode},
       {"duplicate", luaLayerDuplicate},
       {"remove", luaLayerRemove},
+      {"effectCount", luaLayerEffectCount},
+      {"shiftEffectTimings", luaLayerShiftEffectTimings},
   };
   for (const auto& m : kMethods) {
     lua_pushcfunction(L, m.fn);
@@ -579,9 +626,47 @@ int luaCompAddLayer(lua_State* L) {
   return 1;
 }
 
+int luaCompStartOffset(lua_State* L) {
+  auto* st = getState(L);
+  const int ci = extractCompCoord(L, 1);
+  const auto& comp = requireComp(L, ci, st);
+  lua_pushnumber(L, static_cast<lua_Number>(comp.props.getFloat("startOffsetSec", 0.0f)));
+  return 1;
+}
+
+int luaCompSetStartOffset(lua_State* L) {
+  auto* st = getState(L);
+  const int ci = extractCompCoord(L, 1);
+  const float val = std::clamp(static_cast<float>(luaL_checknumber(L, 2)), 0.0f, 36000.0f);
+  auto& comp = requireComp(L, ci, st);
+  comp.props.setFloat("startOffsetSec", val, 0.0f, 36000.0f, "9_timeline");
+  st->mutated = true;
+  return 0;
+}
+
+int luaCompEffectCount(lua_State* L) {
+  auto* st = getState(L);
+  const int ci = extractCompCoord(L, 1);
+  const auto& comp = requireComp(L, ci, st);
+  lua_pushinteger(L, static_cast<lua_Integer>(comp.effects.size()));
+  return 1;
+}
+
+int luaCompShiftEffectTimings(lua_State* L) {
+  auto* st = getState(L);
+  const int ci = extractCompCoord(L, 1);
+  const double threshold = static_cast<double>(luaL_checknumber(L, 2));
+  const double delta = static_cast<double>(luaL_checknumber(L, 3));
+  auto& comp = requireComp(L, ci, st);
+  const int shifted = shiftEffectsVector(comp.effects, threshold, delta);
+  if (shifted > 0) st->mutated = true;
+  lua_pushinteger(L, shifted);
+  return 1;
+}
+
 void pushCompObject(lua_State* L, int compIdx0, const iota::model::Project& proj) {
   const auto& comp = proj.compositions[static_cast<size_t>(compIdx0)];
-  lua_createtable(L, 0, 10);
+  lua_createtable(L, 0, 14);
   lua_pushinteger(L, compIdx0 + 1);
   lua_setfield(L, -2, "index");
   lua_pushlstring(L, comp.id.data(), comp.id.size());
@@ -603,6 +688,14 @@ void pushCompObject(lua_State* L, int compIdx0, const iota::model::Project& proj
   lua_setfield(L, -2, "findLayer");
   lua_pushcfunction(L, luaCompAddLayer);
   lua_setfield(L, -2, "addLayer");
+  lua_pushcfunction(L, luaCompStartOffset);
+  lua_setfield(L, -2, "startOffset");
+  lua_pushcfunction(L, luaCompSetStartOffset);
+  lua_setfield(L, -2, "setStartOffset");
+  lua_pushcfunction(L, luaCompEffectCount);
+  lua_setfield(L, -2, "effectCount");
+  lua_pushcfunction(L, luaCompShiftEffectTimings);
+  lua_setfield(L, -2, "shiftEffectTimings");
 }
 
 // --- `audio` table ---
@@ -664,7 +757,8 @@ int luaProjectWorkArea(lua_State* L) {
   lua_pushnumber(L, static_cast<lua_Number>(start));
   lua_pushnumber(L, static_cast<lua_Number>(end));
   lua_pushboolean(L, meta.workAreaLoop ? 1 : 0);
-  return 3;
+  lua_pushboolean(L, meta.workAreaEndSec >= 0.0 ? 1 : 0);
+  return 4;
 }
 
 int luaProjectSetWorkArea(lua_State* L) {
@@ -807,6 +901,62 @@ int luaKfTracks(lua_State* L) {
     lua_pushinteger(L, static_cast<lua_Integer>(tr.keyframes.size()));
     lua_setfield(L, -2, "keyCount");
     lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+  }
+  return 1;
+}
+
+int luaKfMaxTime(lua_State* L) {
+  auto* st = getState(L);
+  const int filterComp0 = lua_isnoneornil(L, 1) ? -1 : static_cast<int>(luaL_checkinteger(L, 1)) - 1;
+  double maxT = 0.0;
+  for (const auto& tr : st->ctx->project->desktopTracks) {
+    if (filterComp0 >= 0 && tr.compositionIndex != filterComp0) continue;
+    for (const auto& kf : tr.keyframes) {
+      if (kf.timeSec > maxT) {
+        maxT = kf.timeSec;
+      }
+    }
+  }
+  lua_pushnumber(L, static_cast<lua_Number>(maxT));
+  return 1;
+}
+
+int luaKfCheckShiftOverlap(lua_State* L) {
+  auto* st = getState(L);
+  const double fromTime = static_cast<double>(luaL_checknumber(L, 1));
+  const double delta = static_cast<double>(luaL_checknumber(L, 2));
+  const int filterComp0 = lua_isnoneornil(L, 3) ? -1 : static_cast<int>(luaL_checkinteger(L, 3)) - 1;
+
+  lua_newtable(L);
+  int outIdx = 1;
+  for (const auto& tr : st->ctx->project->desktopTracks) {
+    if (filterComp0 >= 0 && tr.compositionIndex != filterComp0) continue;
+    double maxStatic = -1.0;
+    for (const auto& kf : tr.keyframes) {
+      if (kf.timeSec < fromTime - 1e-6 && kf.timeSec > maxStatic) {
+        maxStatic = kf.timeSec;
+      }
+    }
+    if (maxStatic < 0.0) continue;
+    for (const auto& kf : tr.keyframes) {
+      if (kf.timeSec >= fromTime - 1e-6) {
+        const double newT = std::max(0.0, kf.timeSec + delta);
+        if (newT <= maxStatic) {
+          lua_createtable(L, 0, 5);
+          lua_pushinteger(L, tr.compositionIndex + 1);
+          lua_setfield(L, -2, "compIndex");
+          lua_pushinteger(L, tr.elementIndex >= 0 ? tr.elementIndex + 1 : 0);
+          lua_setfield(L, -2, "layerIndex");
+          lua_pushlstring(L, tr.propertyPath.data(), tr.propertyPath.size());
+          lua_setfield(L, -2, "property");
+          lua_pushnumber(L, static_cast<lua_Number>(maxStatic));
+          lua_setfield(L, -2, "maxStatic");
+          lua_pushnumber(L, static_cast<lua_Number>(newT));
+          lua_setfield(L, -2, "newTime");
+          lua_rawseti(L, -2, outIdx++);
+        }
+      }
+    }
   }
   return 1;
 }
@@ -1014,6 +1164,8 @@ ScriptRunResult runScript(std::string_view code,
   static constexpr luaL_Reg kKeyframeFuncs[] = {
       {"trackCount", luaKfTrackCount},
       {"tracks", luaKfTracks},
+      {"maxTime", luaKfMaxTime},
+      {"checkShiftOverlap", luaKfCheckShiftOverlap},
       {"shift", luaKfShift},
       {"scale", luaKfScale},
       {"set", luaKfSet},
@@ -1057,46 +1209,113 @@ const std::vector<StarterScript>& bundledStarterScripts() {
       {
           "retime_outro.lua",
           "Retime Outro to Audio",
-          "Shifts outro keyframes, markers, and trimmed layer out-points to match the loaded song duration.",
-          R"lua(-- Retime Outro to Audio Duration
--- Shifts all keyframes & markers in the last `outro_window` seconds of the old
--- work area so the outro lands cleanly at the end of the loaded audio track.
+          "Shifts outro keyframes, markers, work area, and clip/effect trims to match the loaded song duration.",
+          R"lua(-- Retime Outro to Audio Duration (mirrors scripts/retime_outro.py)
+-- Shifts outro keyframes, markers, clip trims (in/out points, comp start offsets,
+-- and inline effect trims), and explicit work area bounds to match audio.duration().
 
-local outro_window = 5.0
-local wa_start, wa_end, wa_loop = project.workArea()
+local outro_window = 15.0        -- seconds before old end considered outro
+local tail_sec = 0.1             -- subtracted from max keyframe when anchoring without explicit work area
+local old_duration_override = nil -- set to a number (seconds) to override auto-detection
+local force = false              -- set true to shift even if outro keys collide with earlier keys
+
 local new_end = audio.duration()
-
 if new_end <= 0.1 then
   warn("No audio track loaded (duration <= 0.1s). Aborting.")
   return
 end
 
-local delta = new_end - wa_end
-if math.abs(delta) < 0.01 then
-  log(string.format("Outro already aligned to %.2fs.", new_end))
+local wa_start, wa_end, wa_loop, wa_explicit = project.workArea()
+local max_kf = keyframes.maxTime()
+
+local old_duration = nil
+local old_source = ""
+if type(old_duration_override) == "number" and old_duration_override > 0 then
+  old_duration = old_duration_override
+  old_source = "old_duration_override"
+elseif wa_explicit and math.abs(wa_end - new_end) >= 0.05 and (max_kf <= 0 or math.abs(max_kf - wa_end) <= 5.0) then
+  old_duration = wa_end
+  old_source = "work area end"
+elseif max_kf > 0 then
+  old_duration = math.max(0.001, max_kf - tail_sec)
+  old_source = string.format("max keyframe (%.3fs - %.2fs tail)", max_kf, tail_sec)
+elseif wa_explicit and wa_end > 0 then
+  old_duration = wa_end
+  old_source = "work area end"
+else
+  warn("Could not detect previous duration (no keyframes and no explicit work area). Set old_duration_override.")
   return
 end
 
-local threshold = math.max(0.0, wa_end - outro_window)
-local shifted_kf = keyframes.shift(threshold, delta)
-local shifted_mk = project.shiftMarkers(threshold, delta)
+local delta = new_end - old_duration
+if math.abs(delta) < 0.01 then
+  log(string.format("Outro already aligned to %.2fs (source: %s).", new_end, old_source))
+  return
+end
 
-local extended_layers = 0
-for ci = 1, project.compCount() do
-  local comp = project.comp(ci)
-  for _, layer in ipairs(comp:layers()) do
-    local out_pt = layer:outPoint()
-    if out_pt >= threshold and out_pt > 0 then
-      layer:setOutPoint(math.max(layer:inPoint() + 0.05, out_pt + delta))
-      extended_layers = extended_layers + 1
+local threshold = math.max(0.0, old_duration - outro_window)
+
+if not force then
+  local overlaps = keyframes.checkShiftOverlap(threshold, delta)
+  if #overlaps > 0 then
+    warn(string.format("Aborting: %d outro keyframe(s) would collide with earlier keyframes (set force = true to allow):", #overlaps))
+    for _, ov in ipairs(overlaps) do
+      warn(string.format("  Comp %d layer %d (%s): shifted %.3fs <= static %.3fs",
+        ov.compIndex, ov.layerIndex, ov.property, ov.newTime, ov.maxStatic))
     end
+    return
   end
 end
 
-project.setWorkArea(wa_start, new_end, wa_loop)
+local shifted_kf = keyframes.shift(threshold, delta)
+local shifted_mk = project.shiftMarkers(threshold, delta)
+
+local shifted_clips = 0
+local shifted_fx = 0
+for ci = 1, project.compCount() do
+  local comp = project.comp(ci)
+  local start_off = comp:startOffset()
+  if start_off >= threshold - 1e-6 then
+    comp:setStartOffset(math.max(0.0, start_off + delta))
+    shifted_clips = shifted_clips + 1
+  end
+  shifted_fx = shifted_fx + comp:shiftEffectTimings(threshold, delta)
+
+  for _, layer in ipairs(comp:layers()) do
+    local in_pt = layer:inPoint()
+    if in_pt >= threshold - 1e-6 then
+      layer:setInPoint(math.max(0.0, in_pt + delta))
+      shifted_clips = shifted_clips + 1
+    end
+    local out_pt = layer:outPoint()
+    if out_pt >= 0 and out_pt >= threshold - 1e-6 then
+      layer:setOutPoint(math.max(0.0, out_pt + delta))
+      shifted_clips = shifted_clips + 1
+    end
+    shifted_fx = shifted_fx + layer:shiftEffectTimings(threshold, delta)
+  end
+end
+
+if wa_explicit then
+  local new_wa_start = wa_start
+  local new_wa_end = wa_end
+  local wa_changed = false
+  if wa_start >= threshold - 1e-6 then
+    new_wa_start = math.max(0.0, wa_start + delta)
+    wa_changed = true
+  end
+  if wa_end >= threshold - 1e-6 then
+    new_wa_end = math.max(0.0, wa_end + delta)
+    wa_changed = true
+  end
+  if wa_changed then
+    project.setWorkArea(new_wa_start, math.max(new_wa_start, new_wa_end), wa_loop)
+  end
+end
+
 log(string.format(
-  "Retimed outro by %+.2fs (new end %.2fs): %d keyframes, %d markers, %d layers.",
-  delta, new_end, shifted_kf, shifted_mk, extended_layers
+  "Retimed outro from %.2fs (%s) -> %.2fs (delta %+.2fs, outro >= %.2fs): %d keyframes, %d markers, %d clip trims, %d effect trims.",
+  old_duration, old_source, new_end, delta, threshold, shifted_kf, shifted_mk, shifted_clips, shifted_fx
 ))
 )lua",
       },

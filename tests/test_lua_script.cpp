@@ -129,6 +129,94 @@ TEST_CASE("Starter script retime_outro.lua shifts outro keyframes, markers, and 
   }
 }
 
+TEST_CASE("retime_outro.lua retimes projects with unset work area and is idempotent") {
+  iota::model::Project proj = iota::model::createStarterProject();
+  proj.metadata.workAreaStartSec = -1.0;
+  proj.metadata.workAreaEndSec = -1.0;
+  proj.metadata.markers.push_back({10.0, "Drop", 0});
+  proj.metadata.markers.push_back({190.0, "Outro", 1});
+
+  // Old audio ~195.0s -> latest keyframe at 195.1s (195.0 + 0.1s tail).
+  iota::model::upsertKeyframe(
+      proj.desktopTracks, 0, 0, "opacity", iota::model::KeyframeValueType::Float, {2.0, 1.0f});
+  iota::model::upsertKeyframe(
+      proj.desktopTracks, 0, 0, "opacity", iota::model::KeyframeValueType::Float, {195.1, 0.0f});
+
+  REQUIRE(!proj.compositions.empty());
+  proj.compositions[0].props.setFloat("startOffsetSec", 190.0f, 0.0f, 36000.0f, "9_timeline");
+  REQUIRE(!proj.compositions[0].elements.empty());
+  auto& layer = proj.compositions[0].elements[0];
+  layer.props.setFloat("inPointSec", 185.0f, 0.0f, 3600.0f, "9_timeline");
+  layer.props.setFloat("outPointSec", 195.0f, -1.0f, 3600.0f, "9_timeline");
+
+  iota::model::Element fx = iota::model::createDefaultElement(iota::model::ElementType::BlurEffect);
+  fx.props.setFloat("inPointSec", 188.0f, 0.0f, 3600.0f, "9_timeline");
+  layer.effects.push_back(std::move(fx));
+
+  iota::script::ScriptContext ctx;
+  ctx.project = &proj;
+  ctx.audioDurationSec = 240.0;  // +45.0s delta
+
+  const auto code = findStarterCode("retime_outro.lua");
+  REQUIRE(!code.empty());
+  const auto res1 = iota::script::runScript(code, ctx, "retime_outro.lua");
+  CHECK(res1.ok);
+  CHECK(res1.mutated);
+
+  CHECK(proj.metadata.workAreaEndSec < 0.0);
+  REQUIRE(proj.desktopTracks[0].keyframes.size() == 2);
+  CHECK(proj.desktopTracks[0].keyframes[0].timeSec == doctest::Approx(2.0));
+  CHECK(proj.desktopTracks[0].keyframes[1].timeSec == doctest::Approx(240.1));
+
+  REQUIRE(proj.metadata.markers.size() == 2);
+  CHECK(proj.metadata.markers[0].timeSec == doctest::Approx(10.0));
+  CHECK(proj.metadata.markers[1].timeSec == doctest::Approx(235.0));
+
+  CHECK(proj.compositions[0].props.getFloat("startOffsetSec", 0.0f) == doctest::Approx(235.0f));
+  CHECK(layer.props.getFloat("inPointSec", 0.0f) == doctest::Approx(230.0f));
+  CHECK(layer.props.getFloat("outPointSec", -1.0f) == doctest::Approx(240.0f));
+  REQUIRE(layer.effects.size() == 1);
+  CHECK(layer.effects[0].props.getFloat("inPointSec", 0.0f) == doctest::Approx(233.0f));
+
+  // Second run with the same audio is a no-op.
+  const auto res2 = iota::script::runScript(code, ctx, "retime_outro.lua");
+  CHECK(res2.ok);
+  CHECK(!res2.mutated);
+}
+
+TEST_CASE("retime_outro.lua aborts without mutating when outro keys would collide") {
+  iota::model::Project proj = iota::model::createStarterProject();
+  proj.metadata.workAreaStartSec = -1.0;
+  proj.metadata.workAreaEndSec = -1.0;
+
+  // Static keyframe at 120.0s, outro keyframe at 195.1s.
+  // Shrinking to 125.0s (-70.0s) would move 195.1s -> 125.1s (ok),
+  // shrinking to 110.0s (-85.0s) would move 195.1s -> 110.1s <= 120.0s (collision!).
+  iota::model::upsertKeyframe(
+      proj.desktopTracks, 0, 0, "opacity", iota::model::KeyframeValueType::Float, {120.0, 1.0f});
+  iota::model::upsertKeyframe(
+      proj.desktopTracks, 0, 0, "opacity", iota::model::KeyframeValueType::Float, {195.1, 0.0f});
+
+  iota::script::ScriptContext ctx;
+  ctx.project = &proj;
+  ctx.audioDurationSec = 110.0;
+
+  const auto code = findStarterCode("retime_outro.lua");
+  REQUIRE(!code.empty());
+  const auto res = iota::script::runScript(code, ctx, "retime_outro.lua");
+  CHECK(res.ok);
+  CHECK(!res.mutated);
+  CHECK(proj.desktopTracks[0].keyframes[1].timeSec == doctest::Approx(195.1));
+  bool hasWarn = false;
+  for (const auto& entry : res.logs) {
+    if (entry.level == iota::script::ScriptLogEntry::Level::Warn) {
+      hasWarn = true;
+      break;
+    }
+  }
+  CHECK(hasWarn);
+}
+
 TEST_CASE("All other bundled starter scripts execute cleanly and scriptsDirectory persists") {
   iota::model::Project proj = iota::model::createStarterProject();
   proj.metadata.workAreaStartSec = 0.0;
