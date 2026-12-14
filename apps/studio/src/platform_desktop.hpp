@@ -56,6 +56,9 @@ std::optional<std::filesystem::path> showSaveFileDialog(GLFWwindow* owner,
                                                         const char* defaultExt,
                                                         const char* initialName);
 
+std::optional<std::filesystem::path> showSelectFolderDialog(GLFWwindow* owner,
+                                                            const char* title);
+
 void requestOpenFile(GLFWwindow* owner,
                      const char* title,
                      std::span<const FileDialogFilter> filters,

@@ -39,6 +39,8 @@ add_executable(iota_studio
   src/timeline_panel.cpp
   src/shader_editor_panel.hpp
   src/shader_editor_panel.cpp
+  src/script_editor_panel.hpp
+  src/script_editor_panel.cpp
   src/asset_browser_panel.hpp
   src/asset_browser_panel.cpp
   src/docs_panel.hpp
@@ -71,6 +73,7 @@ target_link_libraries(iota_studio
     iota_core
     iota_model
     iota_preset_io
+    iota_script
     iota_dsp
     iota_audio
     iota_rhi
@@ -94,7 +97,7 @@ if(IOTA_ENABLE_VIDEO_EXPORT)
 endif()
 
 if(WIN32)
-  target_link_libraries(iota_studio PRIVATE comdlg32 shell32)
+  target_link_libraries(iota_studio PRIVATE comdlg32 shell32 ole32)
 elseif(UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
   find_package(Fontconfig QUIET)
   if(Fontconfig_FOUND)

@@ -441,6 +441,14 @@ std::optional<std::filesystem::path> showSaveFileDialog(GLFWwindow* /*owner*/,
   return dir / name;
 }
 
+std::optional<std::filesystem::path> showSelectFolderDialog(GLFWwindow* /*owner*/,
+                                                            const char* /*title*/) {
+  const std::filesystem::path dir("/persist/scripts");
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);
+  return dir;
+}
+
 void requestOpenFile(GLFWwindow* /*owner*/,
                      const char* /*title*/,
                      std::span<const FileDialogFilter> filters,

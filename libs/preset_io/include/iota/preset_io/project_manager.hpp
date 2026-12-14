@@ -137,6 +137,7 @@ struct RecentProjectEntry {
 class ProjectLibrary {
  public:
   static std::filesystem::path defaultRegistryPath();
+  static std::filesystem::path defaultScriptsDirectory();
 
   bool load(const std::filesystem::path& path);
   bool save(const std::filesystem::path& path) const;
@@ -157,6 +158,8 @@ class ProjectLibrary {
   void setDiscordRichPresenceEnabled(bool enabled) noexcept { discordRichPresenceEnabled_ = enabled; }
   [[nodiscard]] bool discordExpandedPresence() const noexcept { return discordExpandedPresence_; }
   void setDiscordExpandedPresence(bool expanded) noexcept { discordExpandedPresence_ = expanded; }
+  [[nodiscard]] const std::string& scriptsDirectory() const noexcept { return scriptsDirectory_; }
+  void setScriptsDirectory(std::string dir) { scriptsDirectory_ = std::move(dir); }
 
  private:
   std::vector<RecentProjectEntry> entries_;
@@ -165,6 +168,7 @@ class ProjectLibrary {
   bool showWelcomeOnStartup_ = false;
   bool discordRichPresenceEnabled_ = false;
   bool discordExpandedPresence_ = false;
+  std::string scriptsDirectory_;
 };
 
 /// Saves a Project in .json (if extension is .json/.txt) or zipped archive (.iota/.viz/.zip).

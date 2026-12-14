@@ -115,6 +115,8 @@ struct ProjectMetadata {
   double workAreaEndSec = -1.0;                     // < 0 = unset (full comp/audio duration)
   bool workAreaLoop = true;                         // loop playback inside active work area
   std::vector<TimelineMarker> markers;              // timeline beat/section markers
+  bool liveScriptEnabled = false;                   // per-frame Lua on_frame(ctx) shader hook
+  std::string liveScriptCode;                       // embedded Lua source for on_frame(ctx)
 };
 
 // Immutable copy-on-write byte buffer so Project snapshots in CommandStack share unchanged assets in O(1).

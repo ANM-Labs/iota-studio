@@ -466,6 +466,18 @@ std::filesystem::path ProjectLibrary::defaultRegistryPath() {
   return std::filesystem::path("iota_projects.json");
 }
 
+std::filesystem::path ProjectLibrary::defaultScriptsDirectory() {
+#ifdef __EMSCRIPTEN__
+  return std::filesystem::path("/persist/scripts");
+#else
+  const auto reg = defaultRegistryPath();
+  if (!reg.parent_path().empty()) {
+    return reg.parent_path() / "scripts";
+  }
+  return std::filesystem::path("scripts");
+#endif
+}
+
 bool ProjectLibrary::load(const std::filesystem::path& path) {
   entries_.clear();
   suppressVizImportNotice_ = false;
@@ -473,6 +485,7 @@ bool ProjectLibrary::load(const std::filesystem::path& path) {
   showWelcomeOnStartup_ = false;
   discordRichPresenceEnabled_ = false;
   discordExpandedPresence_ = false;
+  scriptsDirectory_.clear();
   std::ifstream in(path, std::ios::binary | std::ios::ate);
   if (!in.is_open()) {
     return false;
@@ -519,6 +532,9 @@ bool ProjectLibrary::load(const std::filesystem::path& path) {
   if (auto expIt = root.find("discordExpandedPresence"); expIt != root.end() && expIt->is_boolean()) {
     discordExpandedPresence_ = expIt->get<bool>();
   }
+  if (auto sdIt = root.find("scriptsDirectory"); sdIt != root.end() && sdIt->is_string()) {
+    scriptsDirectory_ = iota::core::sanitizeUtf8(sdIt->get<std::string>());
+  }
   auto recIt = root.find("recent");
   if (recIt == root.end() || !recIt->is_array()) {
     return true;
@@ -564,6 +580,7 @@ bool ProjectLibrary::save(const std::filesystem::path& path) const {
       {"showWelcomeOnStartup", showWelcomeOnStartup_},
       {"discordRichPresenceEnabled", discordRichPresenceEnabled_},
       {"discordExpandedPresence", discordExpandedPresence_},
+      {"scriptsDirectory", iota::core::sanitizeUtf8(scriptsDirectory_)},
       {"recent", std::move(arr)},
   };
   const std::string dumped = root.dump(2, ' ', false, Json::error_handler_t::replace);

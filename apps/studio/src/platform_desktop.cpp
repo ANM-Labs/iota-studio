@@ -26,6 +26,7 @@
 #include <windows.h>
 #include <commdlg.h>
 #include <shellapi.h>
+#include <shobjidl.h>
 #define GLFW_EXPOSE_NATIVE_WIN32
 #include <GLFW/glfw3.h>
 #include <GLFW/glfw3native.h>
@@ -907,6 +908,78 @@ bool WaylandFramePacer::waitForFrameOrTimeout(int maxWaitMs) {
 #else
   (void)maxWaitMs;
   return true;
+#endif
+}
+
+std::optional<std::filesystem::path> showSelectFolderDialog(GLFWwindow* owner,
+                                                            const char* title) {
+#ifdef _WIN32
+  std::optional<std::filesystem::path> result;
+  const HRESULT initHr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+  const bool didInit = SUCCEEDED(initHr);
+  IFileOpenDialog* dialog = nullptr;
+  if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+                                 IID_PPV_ARGS(&dialog))) && dialog) {
+    DWORD opts = 0;
+    if (SUCCEEDED(dialog->GetOptions(&opts))) {
+      dialog->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+    }
+    const std::wstring wTitle = utf8ToWide(title ? title : "Select Folder");
+    dialog->SetTitle(wTitle.c_str());
+    HWND hwnd = owner ? glfwGetWin32Window(owner) : nullptr;
+    if (SUCCEEDED(dialog->Show(hwnd))) {
+      IShellItem* item = nullptr;
+      if (SUCCEEDED(dialog->GetResult(&item)) && item) {
+        PWSTR pszPath = nullptr;
+        if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &pszPath)) && pszPath) {
+          result = std::filesystem::path(pszPath);
+          CoTaskMemFree(pszPath);
+        }
+        item->Release();
+      }
+    }
+    dialog->Release();
+  }
+  if (didInit) {
+    CoUninitialize();
+  }
+  return result;
+#else
+  (void)owner;
+  std::vector<std::string> args = {
+      "zenity",
+      "--file-selection",
+      "--directory",
+      std::string("--title=") + (title ? title : "Select Folder"),
+  };
+  int rc = 1;
+  std::string out;
+  if (runDialogCommand(args, rc, out)) {
+    if (rc == 0) {
+      const auto lines = splitLinesTrimmed(out);
+      if (!lines.empty()) {
+        return iota::core::pathFromUtf8(lines.front());
+      }
+    }
+    return std::nullopt;
+  }
+
+  std::vector<std::string> kdArgs = {
+      "kdialog",
+      "--getexistingdirectory",
+      ".",
+  };
+  if (title && *title) {
+    kdArgs.push_back("--title");
+    kdArgs.push_back(title);
+  }
+  if (runDialogCommand(kdArgs, rc, out) && rc == 0) {
+    const auto lines = splitLinesTrimmed(out);
+    if (!lines.empty()) {
+      return iota::core::pathFromUtf8(lines.front());
+    }
+  }
+  return std::nullopt;
 #endif
 }
 
