@@ -608,7 +608,7 @@ void renderTimelinePanel(iota::model::Project& project,
                          bool hasLayerClipboard,
                          int targetFps,
                          std::unordered_set<std::string>& separatedVec2Props) {
-  ImGui::Begin("Timeline");
+  ImGui::Begin("Timeline", nullptr, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
   state.windowFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
   state.windowHovered = ImGui::IsWindowHovered(ImGuiFocusedFlags_RootAndChildWindows);
 
@@ -1274,8 +1274,14 @@ void renderTimelinePanel(iota::model::Project& project,
   bool openRulerCtxPopup = false;
   double rulerCtxClickSec = 0.0;
 
+  const ImGuiIO& splitIo = ImGui::GetIO();
+  const ImGuiWindowFlags splitFlags =
+      (splitIo.KeyShift || splitIo.KeyCtrl || splitIo.MouseWheelH != 0.0f)
+          ? ImGuiWindowFlags_NoScrollWithMouse
+          : ImGuiWindowFlags_None;
+
   if (ImGui::BeginChild("##timeline_split_scroll", ImVec2(-FLT_MIN, availH), ImGuiChildFlags_Borders,
-                        ImGuiWindowFlags_HorizontalScrollbar)) {
+                        splitFlags)) {
     const ImVec2 winPos = ImGui::GetCursorScreenPos();
     const float totalW = std::max(380.0f, ImGui::GetContentRegionAvail().x);
     state.headerWidth = std::clamp(state.headerWidth, 220.0f, std::min(640.0f, totalW - 140.0f));
@@ -1302,10 +1308,10 @@ void renderTimelinePanel(iota::model::Project& project,
     const ImVec2 mousePos = ImGui::GetMousePos();
     const bool overCanvas = (mousePos.x >= trackX0 && mousePos.x <= trackX1 &&
                              mousePos.y >= winPos.y && mousePos.y <= winPos.y + contentH);
-    if (overCanvas && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
+    if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
       const ImGuiIO& io = ImGui::GetIO();
-      if (io.MouseWheel != 0.0f) {
-        if (io.KeyCtrl) {
+      if (io.MouseWheel != 0.0f || io.MouseWheelH != 0.0f) {
+        if (overCanvas && io.KeyCtrl && io.MouseWheel != 0.0f) {
           const double anchorSec = xToSec(mousePos.x);
           const double factor = (io.MouseWheel > 0.0f) ? 1.18 : 0.85;
           state.pixelsPerSec = std::clamp(state.pixelsPerSec * factor, 4.0, 400.0);
@@ -1316,7 +1322,7 @@ void renderTimelinePanel(iota::model::Project& project,
           state.viewStartSec = std::max(0.0, state.viewStartSec + shiftSec);
         }
       }
-      if (ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) {
+      if (overCanvas && ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) {
         state.dragKind = TimelinePanelState::DragKind::Pan;
         state.dragStartMouseX = mousePos.x;
         state.dragInitViewStartSec = state.viewStartSec;

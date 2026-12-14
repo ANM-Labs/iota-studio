@@ -147,11 +147,11 @@ struct ExternalResourceItem {
 struct ExternalResourceCategory {
   const char* category;
   bool isVideoExportCategory;
-  std::array<ExternalResourceItem, 3> items;
+  std::array<ExternalResourceItem, 5> items;
   size_t itemCount;
 };
 
-constexpr std::array<ExternalResourceCategory, 5> kResourceCategories = {{
+constexpr std::array<ExternalResourceCategory, 6> kResourceCategories = {{
     {
         "Video Export",
         true,
@@ -159,15 +159,31 @@ constexpr std::array<ExternalResourceCategory, 5> kResourceCategories = {{
             {"FFmpeg", "Required on Desktop for offline MP4 video & AAC audio encoding across CPU/GPU codecs.", "https://ffmpeg.org/download.html"},
             {},
             {},
+            {},
+            {},
         }},
         1,
     },
     {
-        "Iota Studio Tools",
+        "Iota Studio & Official Resources",
         false,
         {{
-            {"Iota GLSL Palette Manager", "Design color gradients and export ready-to-paste @param shader snippets for Iota Studio.", "https://vorlie.github.io/iota-studio/palette/"},
+            {"Iota Studio Website", "Project overview, WebAssembly edition, and platform download links.", "https://vorlie.github.io/iota-studio/"},
             {"Online Documentation", "Full manual covering elements, 26 MVar modes, Custom Shaders, and building from source.", "https://vorlie.github.io/iota-studio/docs/"},
+            {"Iota GLSL Palette Manager", "Design color gradients and export ready-to-paste @param shader snippets for Iota Studio.", "https://vorlie.github.io/iota-studio/palette/"},
+            {"Community Templates", "Browse and download .iota visualizer templates and presets.", "https://vorlie.github.io/iota-studio/templates/"},
+            {"GitHub Releases & Android APK", "Latest Windows, Linux, and signed Android ARM64 releases.", "https://github.com/vorlie/iota-studio/releases/latest"},
+        }},
+        5,
+    },
+    {
+        "Lua 5.4 Scripting",
+        false,
+        {{
+            {"Lua 5.4 Reference Manual", "Official reference for Lua syntax, math/string/table standard libraries, and pattern matching.", "https://www.lua.org/manual/5.4/"},
+            {"Programming in Lua", "Clear guide to Lua scripting idioms, tables, iterators, and functions.", "https://www.lua.org/pil/"},
+            {},
+            {},
             {},
         }},
         2,
@@ -179,6 +195,8 @@ constexpr std::array<ExternalResourceCategory, 5> kResourceCategories = {{
             {"The Book of Shaders", "Step-by-step interactive guide to fragment shader math, patterns, noise, and color.", "https://thebookofshaders.com/"},
             {"Shadertoy", "Explore thousands of community GLSL effects to study techniques and port ideas into @param shaders.", "https://www.shadertoy.com/"},
             {},
+            {},
+            {},
         }},
         2,
     },
@@ -189,6 +207,8 @@ constexpr std::array<ExternalResourceCategory, 5> kResourceCategories = {{
             {"Krita", "Free desktop digital painting & raster editor great for glow textures, particles, and alpha masks.", "https://krita.org/"},
             {"Inkscape", "Free SVG vector editor for crisp logos, emblems, and clean transparent PNG exports.", "https://inkscape.org/"},
             {"Photopea", "Browser-based PSD/PNG image editor for quick thumbnails, masks, and layer prep without installing.", "https://www.photopea.com/"},
+            {},
+            {},
         }},
         3,
     },
@@ -198,6 +218,8 @@ constexpr std::array<ExternalResourceCategory, 5> kResourceCategories = {{
         {{
             {"Audacity", "Free audio editor to trim tracks, normalize volume, add fade-outs, or export WAV/MP3 cleanly.", "https://www.audacityteam.org/"},
             {"Blender", "Free 3D suite to render looping background videos or alpha overlays you can layer inside Video layers.", "https://www.blender.org/"},
+            {},
+            {},
             {},
         }},
         2,
@@ -433,6 +455,32 @@ void drawWelcomeTab(WelcomePanelState& state,
   if (ImGui::Button("Open Full Built-in Docs (F1)")) {
     actions.openDocsTopic = true;
     actions.docsTopic = DocsTopic::QuickStart;
+  }
+
+  ImGui::Spacing();
+  ImGui::SeparatorText("External Resources");
+  if (ImGui::Button("Website")) {
+    actions.openExternalUrl = "https://vorlie.github.io/iota-studio/";
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Online Docs")) {
+    actions.openExternalUrl = "https://vorlie.github.io/iota-studio/docs/";
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Templates")) {
+    actions.openExternalUrl = "https://vorlie.github.io/iota-studio/templates/";
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Palette Manager")) {
+    actions.openExternalUrl = "https://vorlie.github.io/iota-studio/palette/";
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Releases")) {
+    actions.openExternalUrl = "https://github.com/vorlie/iota-studio/releases/latest";
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("All Resources...")) {
+    state.requestedTab = static_cast<int>(WelcomeTab::Resources);
   }
 }
 
