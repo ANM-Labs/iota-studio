@@ -5278,6 +5278,7 @@ void SceneRenderer::shutdown() {
 void SceneRenderer::resetSimulation() {
   impl_->mvarEval.reset();
   impl_->soundKeysProc.reset();
+  impl_->liveScriptRuntime.clear();
   for (auto& a : impl_->analyzers) {
     a.reset();
   }

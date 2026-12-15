@@ -523,6 +523,13 @@ bool runBoundedCaptureCommand(const std::vector<std::string>& args,
   fcntl(pipefd[1], F_SETFD, FD_CLOEXEC);
   setFdFlags(pipefd[0], O_NONBLOCK);
 
+  std::vector<char*> argv;
+  argv.reserve(args.size() + 1);
+  for (const auto& s : args) {
+    argv.push_back(const_cast<char*>(s.c_str()));
+  }
+  argv.push_back(nullptr);
+
   const pid_t pid = fork();
   if (pid < 0) {
     close(pipefd[0]);
@@ -542,12 +549,6 @@ bool runBoundedCaptureCommand(const std::vector<std::string>& args,
     dup2(pipefd[1], STDERR_FILENO);
     close(pipefd[1]);
 
-    std::vector<char*> argv;
-    argv.reserve(args.size() + 1);
-    for (const auto& s : args) {
-      argv.push_back(const_cast<char*>(s.c_str()));
-    }
-    argv.push_back(nullptr);
     execvp(argv[0], argv.data());
     _exit(127);
   }
@@ -855,7 +856,7 @@ std::string formatExportTimecode(double seconds) {
   return std::string(buf);
 }
 
-std::optional<double> parseExportTimecode(std::string_view text) noexcept {
+std::optional<double> parseExportTimecode(std::string_view text) {
   // Trim whitespace
   while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) text.remove_prefix(1);
   while (!text.empty() && (text.back() == ' ' || text.back() == '\t')) text.remove_suffix(1);
@@ -1591,6 +1592,13 @@ bool VideoExportSession::begin(const ExportSettings& settings,
   fcntl(stderrPipe[1], F_SETFD, FD_CLOEXEC);
   setFdFlags(stderrPipe[0], O_NONBLOCK);
 
+  std::vector<char*> argv;
+  argv.reserve(args.size() + 1);
+  for (const auto& s : args) {
+    argv.push_back(const_cast<char*>(s.c_str()));
+  }
+  argv.push_back(nullptr);
+
   const pid_t pid = fork();
   if (pid < 0) {
     close(stdinPipe[0]);
@@ -1614,12 +1622,6 @@ bool VideoExportSession::begin(const ExportSettings& settings,
     dup2(stderrPipe[1], STDERR_FILENO);
     close(stderrPipe[1]);
 
-    std::vector<char*> argv;
-    argv.reserve(args.size() + 1);
-    for (const auto& s : args) {
-      argv.push_back(const_cast<char*>(s.c_str()));
-    }
-    argv.push_back(nullptr);
     execvp(argv[0], argv.data());
     _exit(127);
   }

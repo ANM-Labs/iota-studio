@@ -61,7 +61,7 @@ enum class EncoderPreset {
 [[nodiscard]] std::string formatExportTimecode(double seconds);
 
 /// Parses "MM:SS.mmm", "MM:SS:mmm", "MM:SS", "HH:MM:SS.mmm", or plain seconds into seconds.
-[[nodiscard]] std::optional<double> parseExportTimecode(std::string_view text) noexcept;
+[[nodiscard]] std::optional<double> parseExportTimecode(std::string_view text);
 
 struct ExportSettings {
   std::filesystem::path outputPath = "output.mp4";

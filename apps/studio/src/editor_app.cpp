@@ -418,6 +418,16 @@ int EditorApp::run() {
 void EditorApp::tickFrame() {
   platform::pollPlatformEvents();
 
+#ifndef __EMSCRIPTEN__
+  if (!isSmokeTest_ && window_ && glfwWindowShouldClose(window_) && projectDirty_) {
+    glfwSetWindowShouldClose(window_, GLFW_FALSE);
+    runOrConfirmUnsaved("Exit Iota Studio", [this]() {
+      projectDirty_ = false;
+      if (window_) glfwSetWindowShouldClose(window_, GLFW_TRUE);
+    });
+  }
+#endif
+
   int fbW = 0, fbH = 0;
   glfwGetFramebufferSize(window_, &fbW, &fbH);
 #ifdef IOTA_ENABLE_VIDEO_EXPORT
@@ -429,7 +439,6 @@ void EditorApp::tickFrame() {
   const bool isMinimized = (glfwGetWindowAttrib(window_, GLFW_ICONIFIED) != 0) || fbW <= 0 || fbH <= 0;
   if (isMinimized && !exportingNow) {
     glfwWaitEventsTimeout(0.05);
-    handleShortcuts();
     lastWallTimeSec_ = glfwGetTime();
 #ifdef IOTA_ENABLE_MCP
     pollMcpLiveBridge();
@@ -456,7 +465,6 @@ void EditorApp::tickFrame() {
 
   glfwPollEvents();
   const double frameStartWallSec = glfwGetTime();
-  handleShortcuts();
 
   const double now = frameStartWallSec;
   const float rawDt = static_cast<float>(now - lastWallTimeSec_);
@@ -577,6 +585,7 @@ void EditorApp::tickFrame() {
   ImGui_ImplOpenGL3_NewFrame();
   ImGui_ImplGlfw_NewFrame();
   ImGui::NewFrame();
+  handleShortcuts();
 
   const ImGuiID dockId = ImGui::DockSpaceOverViewport(
       0, ImGui::GetMainViewport(), ImGuiDockNodeFlags_PassthruCentralNode);
@@ -601,6 +610,7 @@ void EditorApp::tickFrame() {
 #endif
   drawUpdateModal();
   drawVizImportNoticeModal();
+  drawUnsavedConfirmModal();
   drawScriptsFolderSetupModal();
 
 #ifndef __EMSCRIPTEN__
@@ -721,8 +731,14 @@ int EditorApp::runSmokeTest() {
 }
 
 void EditorApp::handleShortcuts() {
+#ifdef IOTA_ENABLE_VIDEO_EXPORT
+  if (exportSession_.isActive()) return;
+#endif
   ImGuiIO& io = ImGui::GetIO();
-  if (io.WantTextInput || shaderEditor_.isFocused() || scriptEditor_.isFocused()) return;
+  if (io.WantTextInput || shaderEditor_.isFocused() || scriptEditor_.isFocused() ||
+      ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
+    return;
+  }
 
   if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S)) {
     saveProjectAsDialog("iota");
@@ -920,6 +936,13 @@ bool EditorApp::hasHierarchyClipboard(bool forceRefresh) const {
   return cachedSystemClipboardValid_;
 }
 
+void EditorApp::clearTimelineSelection() {
+  timelineState_.selectedKeys.clear();
+  timelineState_.selTrackIdx = -1;
+  timelineState_.selKeyIdx = -1;
+  timelineState_.dragKind = TimelinePanelState::DragKind::None;
+}
+
 void EditorApp::actionUndo() {
   if (const auto* snap = undoStack_.undo()) {
     const bool assetsChanged = !iota::model::localAssetsEqual(project_.localAssets, snap->localAssets);
@@ -928,6 +951,7 @@ void EditorApp::actionUndo() {
       renderer_.invalidateLocalAssets();
     }
     clampSelectionToProject();
+    clearTimelineSelection();
     projectDirty_ = true;
     updateWindowTitle();
     statusBanner_ = "Undo";
@@ -942,6 +966,7 @@ void EditorApp::actionRedo() {
       renderer_.invalidateLocalAssets();
     }
     clampSelectionToProject();
+    clearTimelineSelection();
     projectDirty_ = true;
     updateWindowTitle();
     statusBanner_ = "Redo";
@@ -1441,7 +1466,9 @@ void EditorApp::drawMenuBar() {
     if (ImGui::BeginMenu("Templates")) {
       for (const auto& tpl : bundledTemplates_) {
         if (ImGui::MenuItem(tpl.title.c_str())) {
-          openBundledTemplate(tpl, tpl.title, tpl.defaultWidth, tpl.defaultHeight, tpl.defaultFps, "", false);
+          runOrConfirmUnsaved("Open Template", [this, tpl]() {
+            openBundledTemplate(tpl, tpl.title, tpl.defaultWidth, tpl.defaultHeight, tpl.defaultFps, "", false);
+          });
         }
         if (!tpl.description.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
           ImGui::SetTooltip("%s", tpl.description.c_str());
@@ -1452,9 +1479,11 @@ void EditorApp::drawMenuBar() {
       }
       for (const auto& st : iota::preset_io::projectTemplates()) {
         if (ImGui::MenuItem(st.title)) {
-          applyCreatedTemplateProject(
-              iota::preset_io::createProjectFromTemplate(st.kind, st.title, previewWidth_, previewHeight_, currentTargetFps()),
-              false);
+          runOrConfirmUnsaved("Open Template", [this, st]() {
+            applyCreatedTemplateProject(
+                iota::preset_io::createProjectFromTemplate(st.kind, st.title, previewWidth_, previewHeight_, currentTargetFps()),
+                false);
+          });
         }
         if (st.description && *st.description && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
           ImGui::SetTooltip("%s", st.description);
@@ -1463,17 +1492,20 @@ void EditorApp::drawMenuBar() {
       ImGui::EndMenu();
     }
     if (ImGui::MenuItem("New Starter Project")) {
-      project_ = iota::model::createStarterProject();
-      currentProjectPath_.clear();
-      renderer_.setProjectBasePath({});
-      projectDirty_ = false;
-      applyProjectMetadata(project_.metadata);
-      setSingleSelection(0, 4);
-      renderer_.invalidateLocalAssets();
-      renderer_.resetSimulation();
-      undoStack_.clear(project_);
-      updateWindowTitle();
-      statusBanner_ = "Created starter project";
+      runOrConfirmUnsaved("New Starter Project", [this]() {
+        project_ = iota::model::createStarterProject();
+        currentProjectPath_.clear();
+        renderer_.setProjectBasePath({});
+        projectDirty_ = false;
+        applyProjectMetadata(project_.metadata);
+        setSingleSelection(0, 4);
+        clearTimelineSelection();
+        renderer_.invalidateLocalAssets();
+        renderer_.resetSimulation();
+        undoStack_.clear(project_);
+        updateWindowTitle();
+        statusBanner_ = "Created starter project";
+      });
     }
     if (ImGui::MenuItem("Open Project / Preset...\tCtrl+O")) {
       actionOpenPreset();
@@ -1514,7 +1546,10 @@ void EditorApp::drawMenuBar() {
 #ifndef __EMSCRIPTEN__
     ImGui::Separator();
     if (ImGui::MenuItem("Exit")) {
-      glfwSetWindowShouldClose(window_, GLFW_TRUE);
+      runOrConfirmUnsaved("Exit Iota Studio", [this]() {
+        projectDirty_ = false;
+        if (window_) glfwSetWindowShouldClose(window_, GLFW_TRUE);
+      });
     }
 #endif
     ImGui::EndMenu();
@@ -1616,17 +1651,26 @@ void EditorApp::drawMenuBar() {
   }
 
   if (ImGui::BeginMenu("Viewport")) {
-    if (ImGui::MenuItem("HD 720p (1280x720)", nullptr, previewWidth_ == 1280 && previewHeight_ == 720)) {
-      previewWidth_ = 1280; previewHeight_ = 720;
+    auto applyPreviewRes = [&](int w, int h, const char* label) {
+      previewWidth_ = w;
+      previewHeight_ = h;
+      project_.metadata.previewWidth = w;
+      project_.metadata.previewHeight = h;
+      pushUndoState(std::string("Set Resolution: ") + label);
+    };
+    const int curMetaW = project_.metadata.previewWidth > 0 ? project_.metadata.previewWidth : previewWidth_;
+    const int curMetaH = project_.metadata.previewHeight > 0 ? project_.metadata.previewHeight : previewHeight_;
+    if (ImGui::MenuItem("HD 720p (1280x720)", nullptr, curMetaW == 1280 && curMetaH == 720)) {
+      applyPreviewRes(1280, 720, "1280x720");
     }
-    if (ImGui::MenuItem("Full HD 1080p (1920x1080)", nullptr, previewWidth_ == 1920 && previewHeight_ == 1080)) {
-      previewWidth_ = 1920; previewHeight_ = 1080;
+    if (ImGui::MenuItem("Full HD 1080p (1920x1080)", nullptr, curMetaW == 1920 && curMetaH == 1080)) {
+      applyPreviewRes(1920, 1080, "1920x1080");
     }
-    if (ImGui::MenuItem("Vertical 9:16 (1080x1920)", nullptr, previewWidth_ == 1080 && previewHeight_ == 1920)) {
-      previewWidth_ = 1080; previewHeight_ = 1920;
+    if (ImGui::MenuItem("Vertical 9:16 (1080x1920)", nullptr, curMetaW == 1080 && curMetaH == 1920)) {
+      applyPreviewRes(1080, 1920, "1080x1920");
     }
-    if (ImGui::MenuItem("Square 1:1 (1080x1080)", nullptr, previewWidth_ == 1080 && previewHeight_ == 1080)) {
-      previewWidth_ = 1080; previewHeight_ = 1080;
+    if (ImGui::MenuItem("Square 1:1 (1080x1080)", nullptr, curMetaW == 1080 && curMetaH == 1080)) {
+      applyPreviewRes(1080, 1080, "1080x1080");
     }
     if (ImGui::BeginMenu("Preview Resolution Scale")) {
       if (ImGui::MenuItem("100% (Native)", nullptr, previewScaleMode_ == PreviewScaleMode::Full100)) {
@@ -2266,6 +2310,94 @@ void EditorApp::drawInspectorPanel() {
           if (fxActions.undoSnapshotNeeded) {
             actions.undoSnapshotNeeded = true;
             actions.editLabel = fxActions.editLabel.empty() ? (std::string("Edit ") + ownerLabel + " Effect") : fxActions.editLabel;
+          }
+          if (fxActions.requestOpenSoundKeysDocs) {
+            actions.requestOpenSoundKeysDocs = true;
+          }
+          auto resolveFxMut = [this, compIdx = actions.ownerCompIdx, elemIdx = actions.ownerElemIdx, fxIdx = fi]() -> iota::model::Element* {
+            if (compIdx < 0 || compIdx >= static_cast<int>(project_.compositions.size())) return nullptr;
+            auto& compRef = project_.compositions[static_cast<size_t>(compIdx)];
+            auto& vec = (elemIdx < 0)
+                            ? compRef.effects
+                            : (elemIdx < static_cast<int>(compRef.elements.size())
+                                   ? compRef.elements[static_cast<size_t>(elemIdx)].effects
+                                   : compRef.effects);
+            if (elemIdx >= static_cast<int>(compRef.elements.size())) return nullptr;
+            if (fxIdx < 0 || fxIdx >= static_cast<int>(vec.size())) return nullptr;
+            return &vec[static_cast<size_t>(fxIdx)];
+          };
+          if (fxActions.requestLocalAssetImport && !fxActions.assetTargetPropName.empty() && window_) {
+            static constexpr platform::FileDialogFilter kFilters[] = {
+                {"Images (*.png;*.jpg;*.jpeg;*.bmp)", "png;jpg;jpeg;bmp"},
+                {"All Files (*.*)", "*"},
+            };
+            const std::string propName = fxActions.assetTargetPropName;
+            platform::requestOpenFile(window_, "Import Image Asset into Effect", kFilters,
+                [this, resolveFxMut, propName](std::filesystem::path chosen) {
+                  auto* targetFx = resolveFxMut();
+                  if (!targetFx) return;
+                  auto bytes = readAllBytes(chosen);
+                  if (bytes.empty()) return;
+                  const std::string fname = iota::core::pathFilenameUtf8(chosen);
+                  project_.localAssets[fname] = std::move(bytes);
+                  targetFx->props.setString(propName, "local:" + fname, "img", "1_image");
+                  renderer_.invalidateLocalAssets();
+                  pushUndoState("Import Effect Asset");
+                  statusBanner_ = "Bundled asset local:" + fname;
+                });
+          }
+          if (fxActions.requestLocalShaderImport && !fxActions.assetTargetPropName.empty() && window_) {
+            static constexpr platform::FileDialogFilter kFilters[] = {
+                {"Shaders (*.glsl;*.frag;*.vert;*.fsh;*.vsh;*.fs;*.vs)", "glsl;frag;vert;fsh;vsh;fs;vs"},
+                {"All Files (*.*)", "*"},
+            };
+            const std::string propName = fxActions.assetTargetPropName;
+            platform::requestOpenFile(window_, "Import GLSL Shader Asset into Effect", kFilters,
+                [this, resolveFxMut, propName](std::filesystem::path chosen) {
+                  auto* targetFx = resolveFxMut();
+                  if (!targetFx) return;
+                  auto bytes = readAllBytes(chosen);
+                  if (bytes.empty()) return;
+                  const std::string fname = iota::core::pathFilenameUtf8(chosen);
+                  project_.localAssets[fname] = std::move(bytes);
+                  targetFx->props.setString(propName, "local:" + fname, "etxt", "shader");
+                  renderer_.invalidateLocalAssets();
+                  pushUndoState("Import Effect Shader");
+                  statusBanner_ = "Bundled shader local:" + fname;
+                });
+          }
+          if (fxActions.requestOpenShaderEditor && !fxActions.editShaderTargetProp.empty()) {
+            std::string curVal = fx.props.getString(fxActions.editShaderTargetProp, "");
+            while (!curVal.empty() && std::isspace(static_cast<unsigned char>(curVal.front()))) curVal.erase(curVal.begin());
+            while (!curVal.empty() && std::isspace(static_cast<unsigned char>(curVal.back()))) curVal.pop_back();
+            if (curVal.rfind("local:", 0) == 0) {
+              const std::string fname = curVal.substr(6);
+              if (project_.localAssets.find(fname) != project_.localAssets.end()) {
+                openShaderInEditor(fname);
+              } else {
+                statusBanner_ = "Shader asset not found: " + curVal;
+              }
+            } else {
+              const bool isVert = (fxActions.editShaderTargetProp == "shaderVertex");
+              const std::string base = isVert ? "custom_vert" : "custom_frag";
+              const std::string ext = isVert ? ".vert" : ".glsl";
+              std::string fname = base + ext;
+              for (int idx = 2; project_.localAssets.find(fname) != project_.localAssets.end(); ++idx) {
+                fname = base + "_" + std::to_string(idx) + ext;
+              }
+              std::string seedSrc = curVal;
+              if (seedSrc.empty()) {
+                seedSrc = isVert
+                              ? "#version 450 core\nlayout(location = 0) in vec3 a_pos;\nlayout(location = 1) in vec4 a_color;\nlayout(location = 2) in vec2 a_uv;\nuniform mat4 u_projView;\nout vec4 v_color;\nout vec2 v_uv;\nvoid main() {\n  v_color = a_color;\n  v_uv = a_uv;\n  gl_Position = u_projView * vec4(a_pos, 1.0);\n}\n"
+                              : "#version 450 core\nin vec2 v_uv;\nin vec4 v_color;\nout vec4 iota_FragColor;\nuniform sampler2D u_texture;\nvoid main() {\n  iota_FragColor = texture(u_texture, v_uv) * v_color;\n}\n";
+              }
+              std::vector<uint8_t> bytes(seedSrc.begin(), seedSrc.end());
+              project_.localAssets[fname] = iota::model::SharedBytes(std::move(bytes));
+              fx.props.setString(fxActions.editShaderTargetProp, "local:" + fname, "etxt", "shader");
+              renderer_.invalidateLocalAssets();
+              pushUndoState("Create Effect Shader Asset");
+              openShaderInEditor(fname);
+            }
           }
           ImGui::TreePop();
         }
@@ -4352,6 +4484,68 @@ void EditorApp::drawVizImportNoticeModal() {
   ImGui::EndPopup();
 }
 
+void EditorApp::runOrConfirmUnsaved(const std::string& label, std::function<void()> action) {
+  if (!projectDirty_ || isSmokeTest_) {
+    if (action) action();
+    return;
+  }
+  pendingUnsavedActionLabel_ = label;
+  pendingAfterUnsavedConfirm_ = std::move(action);
+  openUnsavedConfirmModal_ = true;
+}
+
+void EditorApp::drawUnsavedConfirmModal() {
+  if (openUnsavedConfirmModal_) {
+    ImGui::OpenPopup("Unsaved Changes");
+    openUnsavedConfirmModal_ = false;
+  }
+
+  const ImGuiViewport* vp = ImGui::GetMainViewport();
+  ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+  ImGui::SetNextWindowSize(ImVec2(430.0f, 0.0f), ImGuiCond_Appearing);
+
+  if (!ImGui::BeginPopupModal("Unsaved Changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    return;
+  }
+
+  ImGui::TextWrapped("The current project \"%s\" has unsaved changes.",
+                     project_.metadata.name.empty() ? "Untitled Project" : project_.metadata.name.c_str());
+  if (!pendingUnsavedActionLabel_.empty()) {
+    ImGui::TextDisabled("Action: %s", pendingUnsavedActionLabel_.c_str());
+  }
+  ImGui::Spacing();
+  ImGui::Separator();
+  ImGui::Spacing();
+
+  if (ImGui::Button("Save & Continue", ImVec2(140.0f, 0.0f))) {
+    saveCurrentProject();
+    if (!projectDirty_) {
+      auto fn = std::move(pendingAfterUnsavedConfirm_);
+      pendingAfterUnsavedConfirm_ = nullptr;
+      pendingUnsavedActionLabel_.clear();
+      ImGui::CloseCurrentPopup();
+      if (fn) fn();
+    }
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Discard Changes", ImVec2(140.0f, 0.0f))) {
+    auto fn = std::move(pendingAfterUnsavedConfirm_);
+    pendingAfterUnsavedConfirm_ = nullptr;
+    pendingUnsavedActionLabel_.clear();
+    projectDirty_ = false;
+    ImGui::CloseCurrentPopup();
+    if (fn) fn();
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Cancel", ImVec2(100.0f, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+    pendingAfterUnsavedConfirm_ = nullptr;
+    pendingUnsavedActionLabel_.clear();
+    ImGui::CloseCurrentPopup();
+  }
+
+  ImGui::EndPopup();
+}
+
 void EditorApp::openShaderInEditor(std::string_view assetName) {
   showShaderEditorPanel_ = true;
   shaderEditor_.openAsset(project_, assetName);
@@ -4434,6 +4628,7 @@ void EditorApp::runLuaScriptAndApply(std::string_view code, const std::string& l
 
   if (result.mutated) {
     clampSelectionToProject();
+    clearTimelineSelection();
     renderer_.invalidateLocalAssets();
     pushUndoState("Run Script: " + label);
   }
@@ -5087,15 +5282,18 @@ bool EditorApp::saveProjectAsDialog(const char* preferredExt) {
 
 void EditorApp::actionOpenPreset() {
   if (!window_) return;
-  static constexpr platform::FileDialogFilter kFilters[] = {
-      {"Iota & Presets (*.iota;*.viz;*.json;*.txt)", "iota;viz;json;txt"},
-      {"All Files (*.*)", "*"},
-  };
-  platform::requestOpenFile(
-      window_,
-      "Open Project / Visualizer Preset (.iota / .viz / .json)",
-      kFilters,
-      [this](std::filesystem::path chosen) { loadProjectFromPath(chosen); });
+  runOrConfirmUnsaved("Open Project / Preset", [this]() {
+    if (!window_) return;
+    static constexpr platform::FileDialogFilter kFilters[] = {
+        {"Iota & Presets (*.iota;*.viz;*.json;*.txt)", "iota;viz;json;txt"},
+        {"All Files (*.*)", "*"},
+    };
+    platform::requestOpenFile(
+        window_,
+        "Open Project / Visualizer Preset (.iota / .viz / .json)",
+        kFilters,
+        [this](std::filesystem::path chosen) { loadProjectFromPath(chosen); });
+  });
 }
 
 void EditorApp::actionSavePreset(bool asViz) {

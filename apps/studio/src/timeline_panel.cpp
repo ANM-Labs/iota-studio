@@ -277,11 +277,7 @@ int instantiateAssetIntoComp(iota::model::Project& project, int compIdx, std::st
     targetType = iota::model::ElementType::CustomShader;
   }
   auto newEl = createConfiguredElementForTimeline(project, targetType);
-  if (targetType == iota::model::ElementType::CustomShader) {
-    newEl.props.setString("ShaderAsset", std::string(uri), "asset", "1_appearance");
-  } else {
-    iota::model::assignAssetToElement(newEl, uri, false);
-  }
+  iota::model::assignAssetToElement(newEl, uri, false);
   std::string dispName(uri);
   if (dispName.rfind("local:", 0) == 0) {
     dispName = dispName.substr(6);

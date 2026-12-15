@@ -48,6 +48,7 @@
 
 #include <atomic>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -94,6 +95,8 @@ class EditorApp {
 #endif
   void drawUpdateModal();
   void drawVizImportNoticeModal();
+  void drawUnsavedConfirmModal();
+  void runOrConfirmUnsaved(const std::string& label, std::function<void()> action);
   void drawDocsPanel();
   void drawWelcomePanel();
   void drawShaderEditorPanel();
@@ -111,6 +114,7 @@ class EditorApp {
   void syncSelectionFromHierarchy();
   void setSingleSelection(int compIdx, int elemIdx);
   void clampSelectionToProject();
+  void clearTimelineSelection();
   [[nodiscard]] bool hasHierarchyClipboard(bool forceRefresh = false) const;
   void actionUndo();
   void actionRedo();
@@ -289,6 +293,9 @@ class EditorApp {
   bool openVizImportNoticeModal_ = false;
   bool vizNoticeDontShowAgain_ = false;
   std::string lastImportedVizName_;
+  bool openUnsavedConfirmModal_ = false;
+  std::string pendingUnsavedActionLabel_;
+  std::function<void()> pendingAfterUnsavedConfirm_;
   void* appIconBig_ = nullptr;
   void* appIconSmall_ = nullptr;
   float uiDpiScale_ = 1.0f;
