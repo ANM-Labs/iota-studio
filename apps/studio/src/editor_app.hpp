@@ -296,6 +296,9 @@ class EditorApp {
   bool openUnsavedConfirmModal_ = false;
   std::string pendingUnsavedActionLabel_;
   std::function<void()> pendingAfterUnsavedConfirm_;
+  bool scriptsMenuOpenPrev_ = false;
+  std::string cachedScriptsMenuDir_;
+  std::vector<std::filesystem::path> cachedScriptsMenuFiles_;
   void* appIconBig_ = nullptr;
   void* appIconSmall_ = nullptr;
   float uiDpiScale_ = 1.0f;

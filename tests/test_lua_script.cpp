@@ -360,3 +360,32 @@ TEST_CASE("Lua layer:duplicate() and comp:addLayer() assign fresh _id and shift 
   REQUIRE(proj.desktopTracks.size() == 1);
   CHECK(proj.desktopTracks[0].elementIndex == 2);
 }
+
+TEST_CASE("LiveScriptRuntime reuses ctx table across repeated frame evaluations") {
+  iota::script::LiveScriptRuntime rt;
+  iota::script::LiveFrameContext ctx;
+  ctx.durationSec = 20.0;
+  const std::array<float, 4> bars{0.1f, 0.8f, 0.3f, 0.5f};
+  ctx.bars = bars;
+  const std::vector<iota::model::TimelineMarker> markers{{0.0, "Intro", 0}, {10.0, "Drop", 1}};
+  ctx.markers = &markers;
+
+  const char* hook = R"lua(
+    function on_frame(ctx)
+      shader.setFloat("u_t", ctx.time)
+      shader.setFloat("u_b1", ctx:bar(1))
+      shader.setInt("u_is_drop", ctx.currentSection() == "Drop" and 1 or 0)
+    end
+  )lua";
+
+  ctx.timeSec = 1.0;
+  REQUIRE(rt.evaluateFrame(hook, ctx));
+  CHECK(rt.uniforms().at("u_t").f[0] == doctest::Approx(1.0f));
+  CHECK(rt.uniforms().at("u_b1").f[0] == doctest::Approx(0.1f));
+  CHECK(rt.uniforms().at("u_is_drop").i == 0);
+
+  ctx.timeSec = 12.5;
+  REQUIRE(rt.evaluateFrame(hook, ctx));
+  CHECK(rt.uniforms().at("u_t").f[0] == doctest::Approx(12.5f));
+  CHECK(rt.uniforms().at("u_is_drop").i == 1);
+}

@@ -1373,7 +1373,20 @@ void renderTimelinePanel(iota::model::Project& project,
       const float waveMidY = 0.5f * (waveY0 + waveY1);
       const float waveHalfH = waveformH * 0.44f;
       const int bins = std::clamp(static_cast<int>(trackW * 0.5f), 32, 1024);
-      audio.sampleWaveformPeaks(state.viewStartSec + compStartSec, viewEndSec + compStartSec, bins, state.waveformCache);
+      const double waveStart = state.viewStartSec + compStartSec;
+      const double waveEnd = viewEndSec + compStartSec;
+      const uint64_t trackRev = audio.trackRevision();
+      if (state.waveformCacheTrackRev != trackRev ||
+          state.waveformCacheBins != bins ||
+          static_cast<int>(state.waveformCache.size()) != bins ||
+          std::abs(state.waveformCacheStartSec - waveStart) > 1e-6 ||
+          std::abs(state.waveformCacheEndSec - waveEnd) > 1e-6) {
+        audio.sampleWaveformPeaks(waveStart, waveEnd, bins, state.waveformCache);
+        state.waveformCacheTrackRev = trackRev;
+        state.waveformCacheStartSec = waveStart;
+        state.waveformCacheEndSec = waveEnd;
+        state.waveformCacheBins = bins;
+      }
       const float binW = trackW / static_cast<float>(std::max(1, bins));
       for (int b = 0; b < bins; ++b) {
         const float x = trackX0 + static_cast<float>(b) * binW;

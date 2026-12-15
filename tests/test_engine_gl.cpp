@@ -2796,3 +2796,44 @@ TEST_CASE("Universal layer opacity defaults and legacy backfill") {
   CHECK(legacy.props.items()[1].key == "opacity");
   CHECK_FALSE(iota::model::ensureLayerOpacityProperty(legacy));
 }
+
+TEST_CASE("Gl45RenderDevice reuses freed texture slots without unbounded ID growth") {
+  if (!glfwInit()) {
+    MESSAGE("Skipping GL45 slot reuse test because GLFW could not initialize.");
+    return;
+  }
+  glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 5);
+  glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+  GLFWwindow* win = glfwCreateWindow(64, 64, "slot_reuse_test", nullptr, nullptr);
+  if (!win) {
+    glfwTerminate();
+    MESSAGE("Skipping GL45 slot reuse test because GL 4.5 context is unavailable.");
+    return;
+  }
+  glfwMakeContextCurrent(win);
+
+  iota::rhi::Gl45RenderDevice device;
+  std::string err;
+  REQUIRE_MESSAGE(device.initialize(&err), err);
+
+  const uint8_t px[4] = {255, 0, 255, 255};
+  iota::rhi::TextureDesc desc;
+  desc.width = 1;
+  desc.height = 1;
+  desc.rgbaPixels = px;
+  auto first = device.createTexture2D(desc);
+  REQUIRE(first);
+  const uint32_t firstId = first.id;
+  device.destroyTexture(first);
+
+  auto second = device.createTexture2D(desc);
+  REQUIRE(second);
+  CHECK(second.id == firstId);
+  device.destroyTexture(second);
+
+  device.shutdown();
+  glfwDestroyWindow(win);
+  glfwTerminate();
+}

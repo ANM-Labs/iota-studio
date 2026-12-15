@@ -640,6 +640,12 @@ class LibavVideoDecoder final : public IVideoDecoder {
           ptsSec = hasDecodedOnce_ ? (lastDecodedPtsSec_ + interval) : 0.0;
         }
 
+        if (hasDecodedOnce_ && ptsSec < targetSec - interval * 2.0) {
+          av_frame_unref(avFrame_);
+          lastDecodedPtsSec_ = ptsSec;
+          continue;
+        }
+
         const auto converted = convertFrameLocked(avFrame_, ptsSec);
         av_frame_unref(avFrame_);
         if (!converted) continue;

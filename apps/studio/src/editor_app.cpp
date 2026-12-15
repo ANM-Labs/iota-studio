@@ -1807,26 +1807,33 @@ void EditorApp::drawMenuBar() {
         showScriptsFolderSetupModal_ = true;
       }
     } else {
-      const auto dir = iota::core::pathFromUtf8(projectLibrary_.scriptsDirectory());
-      std::error_code ec;
-      std::vector<std::filesystem::path> luaFiles;
-      if (std::filesystem::exists(dir, ec)) {
-        for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
-          if (entry.is_regular_file(ec)) {
-            std::string ext = iota::core::pathToUtf8(entry.path().extension());
-            for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            if (ext == ".lua") luaFiles.push_back(entry.path());
+      const std::string& scriptsDirStr = projectLibrary_.scriptsDirectory();
+      if (!scriptsMenuOpenPrev_ || cachedScriptsMenuDir_ != scriptsDirStr) {
+        cachedScriptsMenuDir_ = scriptsDirStr;
+        cachedScriptsMenuFiles_.clear();
+        const auto dir = iota::core::pathFromUtf8(scriptsDirStr);
+        std::error_code ec;
+        if (std::filesystem::exists(dir, ec)) {
+          for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+            if (entry.is_regular_file(ec)) {
+              std::string ext = iota::core::pathToUtf8(entry.path().extension());
+              for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+              if (ext == ".lua") cachedScriptsMenuFiles_.push_back(entry.path());
+            }
           }
+          std::sort(cachedScriptsMenuFiles_.begin(), cachedScriptsMenuFiles_.end(),
+                    [](const auto& a, const auto& b) {
+                      return iota::core::pathToUtf8(a.filename()) < iota::core::pathToUtf8(b.filename());
+                    });
         }
-        std::sort(luaFiles.begin(), luaFiles.end(), [](const auto& a, const auto& b) {
-          return iota::core::pathToUtf8(a.filename()) < iota::core::pathToUtf8(b.filename());
-        });
       }
+      scriptsMenuOpenPrev_ = true;
 
-      if (luaFiles.empty()) {
+      const auto dir = iota::core::pathFromUtf8(scriptsDirStr);
+      if (cachedScriptsMenuFiles_.empty()) {
         ImGui::TextDisabled("No .lua scripts in folder");
       } else {
-        for (const auto& f : luaFiles) {
+        for (const auto& f : cachedScriptsMenuFiles_) {
           const std::string fname = iota::core::pathToUtf8(f.filename());
           if (ImGui::MenuItem(fname.c_str())) {
             std::ifstream in(f, std::ios::binary | std::ios::ate);
@@ -1862,6 +1869,8 @@ void EditorApp::drawMenuBar() {
       }
     }
     ImGui::EndMenu();
+  } else {
+    scriptsMenuOpenPrev_ = false;
   }
 
   if (ImGui::BeginMenu("Help")) {
@@ -3243,10 +3252,27 @@ void EditorApp::drawInspectorPanel() {
       ImGui::TextUnformatted("Video Media");
       const std::string curVideoPath = el.props.getString("videoPath");
       const bool isLocalVideo = (curVideoPath.rfind("local:", 0) == 0);
-      const auto resolvedDisk =
-          (!curVideoPath.empty() && !isLocalVideo)
-              ? iota::core::resolvePortableMediaPath(curVideoPath, currentProjectPath_)
-              : std::nullopt;
+      struct VideoMediaDiskCache {
+        std::string videoPath;
+        std::filesystem::path projectPath;
+        std::optional<std::filesystem::path> resolvedDisk;
+        uintmax_t diskSize = 0;
+        bool diskSizeOk = false;
+      };
+      static VideoMediaDiskCache sVideoDiskCache;
+      if (sVideoDiskCache.videoPath != curVideoPath || sVideoDiskCache.projectPath != currentProjectPath_) {
+        sVideoDiskCache.videoPath = curVideoPath;
+        sVideoDiskCache.projectPath = currentProjectPath_;
+        sVideoDiskCache.resolvedDisk =
+            (!curVideoPath.empty() && !isLocalVideo)
+                ? iota::core::resolvePortableMediaPath(curVideoPath, currentProjectPath_)
+                : std::nullopt;
+        std::error_code szEc;
+        sVideoDiskCache.diskSize =
+            sVideoDiskCache.resolvedDisk ? std::filesystem::file_size(*sVideoDiskCache.resolvedDisk, szEc) : 0u;
+        sVideoDiskCache.diskSizeOk = sVideoDiskCache.resolvedDisk.has_value() && !szEc;
+      }
+      const auto& resolvedDisk = sVideoDiskCache.resolvedDisk;
       const auto vStatus = renderer_.queryVideoLayerStatus(el.runtimeId());
 
       if (ImGui::Button("Browse / Relink Video...")) {
@@ -3277,11 +3303,8 @@ void EditorApp::drawInspectorPanel() {
         }
       }
 
-      std::error_code szEc;
-      const uintmax_t diskSize =
-          resolvedDisk ? std::filesystem::file_size(*resolvedDisk, szEc) : 0u;
       const bool canEmbed =
-          resolvedDisk.has_value() && !szEc && diskSize > 0u && diskSize <= (12ull * 1024ull * 1024ull);
+          sVideoDiskCache.diskSizeOk && sVideoDiskCache.diskSize > 0u && sVideoDiskCache.diskSize <= (12ull * 1024ull * 1024ull);
       ImGui::SameLine();
       ImGui::BeginDisabled(!canEmbed);
       if (ImGui::Button("Embed Clip (<=12MB)")) {
