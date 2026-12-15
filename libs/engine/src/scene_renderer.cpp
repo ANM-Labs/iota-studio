@@ -1004,12 +1004,15 @@ struct SceneRenderer::Impl {
     std::string error;
     std::vector<ShaderParamSpec> params;
     bool usesFeedback = false;
+    uint64_t lastUsedFrame = 0;
   };
   struct ShaderFeedbackState {
     iota::rhi::RenderTargetHandle rt[2]{};
     int readIdx = 0;
     bool initialized = false;
   };
+  uint64_t frameSeq = 0;
+  std::string customShaderKeyScratch;
   std::unordered_map<std::string, CachedCustomShader> customShaders;
   std::unordered_map<int, ShaderFeedbackState> shaderFeedbackStates;
   std::unordered_map<uint64_t, std::vector<const iota::model::KeyframeTrack*>> scratchTracksByOwner;
@@ -1430,6 +1433,27 @@ struct SceneRenderer::Impl {
           }
         }
         hist.initialized = false;
+      }
+      for (auto& rt : bloomDownRts) {
+        if (rt) {
+          device->destroyRenderTarget(rt);
+          rt = {};
+        }
+      }
+      for (auto& rt : bloomUpRts) {
+        if (rt) {
+          device->destroyRenderTarget(rt);
+          rt = {};
+        }
+      }
+      for (auto& [id, fb] : shaderFeedbackStates) {
+        for (int k = 0; k < 2; ++k) {
+          if (fb.rt[k]) {
+            device->destroyRenderTarget(fb.rt[k]);
+            fb.rt[k] = {};
+          }
+        }
+        fb.initialized = false;
       }
       workingFormat = desiredFormat;
     }
@@ -4463,9 +4487,23 @@ struct SceneRenderer::Impl {
     if (!resolveErr.empty()) {
       if (stats) stats->lastError = resolveErr;
     } else if (!fsSrc.empty()) {
-      const std::string key = vsSrc + "\n---\n" + fsSrc;
-      auto it = customShaders.find(key);
+      customShaderKeyScratch.assign(vsSrc);
+      customShaderKeyScratch.append("\n---\n", 5);
+      customShaderKeyScratch.append(fsSrc);
+      auto it = customShaders.find(customShaderKeyScratch);
       if (it == customShaders.end()) {
+        if (customShaders.size() >= 64) {
+          auto lruIt = customShaders.begin();
+          for (auto scan = customShaders.begin(); scan != customShaders.end(); ++scan) {
+            if (scan->second.lastUsedFrame < lruIt->second.lastUsedFrame) {
+              lruIt = scan;
+            }
+          }
+          if (lruIt->second.handle && lruIt->second.handle != shBuffer) {
+            device->destroyShader(lruIt->second.handle);
+          }
+          customShaders.erase(lruIt);
+        }
         auto parsedParams = parseShaderParamAnnotations(fsSrc);
         if (!vsSrc.empty()) {
           for (auto& vp : parseShaderParamAnnotations(vsSrc)) {
@@ -4490,19 +4528,20 @@ struct SceneRenderer::Impl {
           if (err.empty()) err = "Custom shader compilation failed.";
           if (stats) stats->lastError = err;
           auto [insIt, ok] = customShaders.emplace(
-              key, CachedCustomShader{created, std::move(err), std::move(parsedParams), fbUsed});
+              customShaderKeyScratch, CachedCustomShader{created, std::move(err), std::move(parsedParams), fbUsed, frameSeq});
           (void)ok;
           shaderParams = &insIt->second.params;
           usesFeedback = insIt->second.usesFeedback;
         } else {
           auto [insIt, ok] = customShaders.emplace(
-              key, CachedCustomShader{created, {}, std::move(parsedParams), fbUsed});
+              customShaderKeyScratch, CachedCustomShader{created, {}, std::move(parsedParams), fbUsed, frameSeq});
           (void)ok;
           shaderParams = &insIt->second.params;
           usesFeedback = insIt->second.usesFeedback;
         }
         sh = created;
       } else {
+        it->second.lastUsedFrame = frameSeq;
         sh = it->second.handle;
         shaderParams = &it->second.params;
         usesFeedback = it->second.usesFeedback;
@@ -5354,6 +5393,7 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
     *outStats = RenderFrameStats{};
   }
   const auto frameCpuStart = std::chrono::steady_clock::now();
+  ++impl_->frameSeq;
   impl_->device->beginFrame();
   impl_->barTexRingIdx = (impl_->barTexRingIdx + 1) % 3;
   impl_->barTexRowCursor = 0;
@@ -6134,11 +6174,21 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
       impl_->twitchPrevPoses.erase(prevRid);
       if (auto histIt = impl_->temporalBlurHistories.find(prevRid);
           histIt != impl_->temporalBlurHistories.end()) {
-        histIt->second.initialized = false;
+        for (int k = 0; k < 2; ++k) {
+          if (histIt->second.rt[k]) {
+            impl_->device->destroyRenderTarget(histIt->second.rt[k]);
+          }
+        }
+        impl_->temporalBlurHistories.erase(histIt);
       }
       if (auto fbIt = impl_->shaderFeedbackStates.find(prevRid);
           fbIt != impl_->shaderFeedbackStates.end()) {
-        fbIt->second.initialized = false;
+        for (int k = 0; k < 2; ++k) {
+          if (fbIt->second.rt[k]) {
+            impl_->device->destroyRenderTarget(fbIt->second.rt[k]);
+          }
+        }
+        impl_->shaderFeedbackStates.erase(fbIt);
       }
       if (auto vsIt = impl_->videoStates.find(prevRid); vsIt != impl_->videoStates.end()) {
         vsIt->second.resetSource(impl_->device);

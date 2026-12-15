@@ -194,6 +194,10 @@ struct TimelinePanelState {
   char addPropFilter[64]{};
 
   std::vector<iota::audio::WaveformBin> waveformCache;
+  uint64_t waveformCacheTrackRev = 0;
+  double waveformCacheStartSec = -1.0;
+  double waveformCacheEndSec = -1.0;
+  int waveformCacheBins = 0;
 
   [[nodiscard]] bool isKeySelected(int trackIdx, int keyIdx) const noexcept {
     for (const auto& s : selectedKeys) {

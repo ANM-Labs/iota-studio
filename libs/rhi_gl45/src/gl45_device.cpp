@@ -302,6 +302,13 @@ struct Gl45RenderDevice::Impl {
 
   template <typename T>
   static uint32_t allocSlot(std::vector<SlotEntry<T>>& table, T&& val) {
+    for (size_t i = 0; i < table.size(); ++i) {
+      if (!table[i].alive) {
+        table[i].alive = true;
+        table[i].value = std::move(val);
+        return static_cast<uint32_t>(i + 1);
+      }
+    }
     table.push_back(SlotEntry<T>{true, std::move(val)});
     return static_cast<uint32_t>(table.size());
   }

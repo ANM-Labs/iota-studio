@@ -1652,6 +1652,17 @@ struct LiveScriptRuntime::Impl {
     };
     registerLibTable(L, "shader", kShaderFuncs);
     lua_sethook(L, liveInstructionHook, LUA_MASKCOUNT, 2000);
+
+    // Pre-allocate reusable `ctx` table in the Lua registry so evaluateFrame()
+    // only updates scalar fields in place instead of allocating every frame.
+    lua_createtable(L, 0, 18);
+    lua_pushcfunction(L, luaLiveCtxBar);
+    lua_setfield(L, -2, "bar");
+    lua_pushcfunction(L, luaLiveCtxCurrentSection);
+    lua_setfield(L, -2, "currentSection");
+    lua_pushcfunction(L, luaLiveCtxNextMarker);
+    lua_setfield(L, -2, "nextMarker");
+    lua_setfield(L, LUA_REGISTRYINDEX, "iota_live_ctx_table");
   }
 };
 
@@ -1721,7 +1732,19 @@ bool LiveScriptRuntime::evaluateFrame(std::string_view code, const LiveFrameCont
   const double dur = std::max(0.0, ctx.durationSec);
   const double progress = (dur > 1e-6) ? std::clamp(ctx.timeSec / dur, 0.0, 1.0) : 0.0;
 
-  lua_createtable(L, 0, 16);
+  lua_getfield(L, LUA_REGISTRYINDEX, "iota_live_ctx_table");
+  if (!lua_istable(L, -1)) {
+    lua_pop(L, 1);
+    lua_createtable(L, 0, 18);
+    lua_pushcfunction(L, luaLiveCtxBar);
+    lua_setfield(L, -2, "bar");
+    lua_pushcfunction(L, luaLiveCtxCurrentSection);
+    lua_setfield(L, -2, "currentSection");
+    lua_pushcfunction(L, luaLiveCtxNextMarker);
+    lua_setfield(L, -2, "nextMarker");
+    lua_pushvalue(L, -1);
+    lua_setfield(L, LUA_REGISTRYINDEX, "iota_live_ctx_table");
+  }
   lua_pushnumber(L, static_cast<lua_Number>(ctx.timeSec));
   lua_setfield(L, -2, "time");
   lua_pushnumber(L, static_cast<lua_Number>(ctx.dtSec));
@@ -1750,13 +1773,6 @@ bool LiveScriptRuntime::evaluateFrame(std::string_view code, const LiveFrameCont
   lua_setfield(L, -2, "barCount");
   lua_pushinteger(L, static_cast<lua_Integer>(ctx.markers ? ctx.markers->size() : 0));
   lua_setfield(L, -2, "markerCount");
-
-  lua_pushcfunction(L, luaLiveCtxBar);
-  lua_setfield(L, -2, "bar");
-  lua_pushcfunction(L, luaLiveCtxCurrentSection);
-  lua_setfield(L, -2, "currentSection");
-  lua_pushcfunction(L, luaLiveCtxNextMarker);
-  lua_setfield(L, -2, "nextMarker");
 
   const int callStatus = lua_pcall(L, 1, 0, 0);
   impl_->state.activeCtx = nullptr;
