@@ -26,7 +26,11 @@ add_executable(iota_studio
   src/main.cpp
   ${IOTA_STUDIO_PLATFORM_SOURCES}
   src/editor_app.hpp
+  src/editor_app_internal.hpp
   src/editor_app.cpp
+  src/editor_app_inspector.cpp
+  src/editor_app_panels.cpp
+  src/editor_app_io.cpp
   src/hierarchy_panel.hpp
   src/hierarchy_panel.cpp
   src/inspector_panel.hpp
