@@ -192,10 +192,12 @@ else()
     kissfft
     miniz
     stb
-    doctest
     imgui_color_text_edit
     lua
   )
+  if(IOTA_BUILD_TESTS)
+    FetchContent_MakeAvailable(doctest)
+  endif()
 endif()
 
 # --- Wrapper targets for header-only / source-only third-party libs ---
@@ -444,7 +446,9 @@ add_subdirectory(libs/engine)
 if(IOTA_ENABLE_VIDEO_EXPORT)
   add_subdirectory(libs/export)
 endif()
-add_subdirectory(libs/discord)
+if(NOT ANDROID)
+  add_subdirectory(libs/discord)
+endif()
 if(IOTA_BUILD_MCP)
   add_subdirectory(libs/mcp)
   add_subdirectory(apps/mcp)

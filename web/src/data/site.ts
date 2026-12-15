@@ -45,7 +45,7 @@ export const DOCS_NAV: DocsNavItem[] = [
   {
     title: 'Elements & MVars',
     href: '/docs/elements/',
-    summary: 'All 18 layer types (including Null rigging), SoundKeys bands, and all 26 MVar audio-reactive signal modes.',
+    summary: 'All 19 layer types (including ParticleForm and Null rigging), SoundKeys bands, and all 26 MVar audio-reactive signal modes.',
   },
   {
     title: 'Custom GLSL Shaders',
@@ -90,6 +90,7 @@ export const ELEMENTS: ElementInfo[] = [
   { name: 'SoundKeys', category: 'Audio', summary: 'Extracts 3 independent frequency/amplitude bands (R1, R2, R3) with interactive visual selection and falloff modes.' },
   { name: 'Bars', category: 'Visual', summary: 'Circle, HorizontalLine, SidedPolygon, or Letter shapes rendered as Bars, SharpBars, RoundBars, or spline-interpolated curves.' },
   { name: 'Particles', category: 'Visual', summary: 'Up to 50,000 3D GPU particles with 8 emitter shapes, curl turbulence, force fields, aux sub-particles, and DoF bokeh.' },
+  { name: 'ParticleForm', category: 'Visual', summary: 'Up to 100,000+ GPU 3D form particles with Box/Sphere/OBJ mesh/ImagePlane grids, Curl/Radial/Attractor fields, and DoF bokeh.' },
   { name: 'Image', category: 'Visual', summary: 'Bundled or procedural textures with optional per-layer Gaussian/Kawase blur and HDR emissive gain.' },
   { name: 'Video', category: 'Visual', summary: 'FFmpeg libav* video playback with planar GPU YUV decoding, loop/trim modes, audio track import, and offline media fallback.' },
   { name: 'Shape', category: 'Visual', summary: 'Analytic 2D SDF vector shapes (Rectangle, Ellipse, Ring, Polygon, Star, Line) with gradients, aligned strokes, Trim Paths, and dashes.' },
