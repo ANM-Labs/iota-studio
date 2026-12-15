@@ -29,9 +29,11 @@ extern "C" {
 }
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -82,7 +84,7 @@ void copyPlaneRows(std::vector<uint8_t>& dst,
   dst.resize(static_cast<size_t>(rowBytes) * static_cast<size_t>(rows));
   for (int y = 0; y < rows; ++y) {
     std::memcpy(dst.data() + static_cast<size_t>(y) * static_cast<size_t>(rowBytes),
-                src + static_cast<size_t>(y) * static_cast<size_t>(srcStride),
+                src + static_cast<ptrdiff_t>(y) * static_cast<ptrdiff_t>(srcStride),
                 static_cast<size_t>(rowBytes));
   }
 }
@@ -219,7 +221,7 @@ class LibavVideoDecoder final : public IVideoDecoder {
     videoStreamIdx_ = -1;
     info_ = {};
     hasDecodedOnce_ = false;
-    reachedEof_ = false;
+    reachedEof_.store(false, std::memory_order_release);
     lastDecodedPtsSec_ = 0.0;
     nextFrameSerial_ = 1;
     open_ = false;
@@ -418,7 +420,7 @@ class LibavVideoDecoder final : public IVideoDecoder {
     if (targetSec - best->ptsSec <= maxCover) {
       return best;
     }
-    if (reachedEof_ && best == cache_.back() && targetSec >= best->ptsSec) {
+    if (reachedEof_.load(std::memory_order_acquire) && best == cache_.back() && targetSec >= best->ptsSec) {
       return best;
     }
     return nullptr;
@@ -559,7 +561,7 @@ class LibavVideoDecoder final : public IVideoDecoder {
                                  : int64_t{0};
       av_seek_frame(fmtCtx_, videoStreamIdx_, seekTs, AVSEEK_FLAG_BACKWARD);
       avcodec_flush_buffers(codecCtx_);
-      reachedEof_ = false;
+      reachedEof_.store(false, std::memory_order_release);
       hasDecodedOnce_ = false;
     }
 
@@ -574,27 +576,42 @@ class LibavVideoDecoder final : public IVideoDecoder {
 
     const double interval = frameIntervalSec();
     bool flushedDecoder = false;
+    bool hasPendingPacket = false;
+    bool readError = false;
     for (;;) {
       while (!flushedDecoder) {
-        const int pktRc = av_read_frame(fmtCtx_, pkt_);
-        if (pktRc == AVERROR_EOF) {
-          avcodec_send_packet(codecCtx_, nullptr);
-          flushedDecoder = true;
-          break;
-        }
-        if (pktRc < 0) {
-          if (outError) *outError = "Video read error: " + avErrString(pktRc);
-          break;
-        }
-        if (pkt_->stream_index != videoStreamIdx_) {
-          av_packet_unref(pkt_);
-          continue;
+        if (!hasPendingPacket) {
+          const int pktRc = av_read_frame(fmtCtx_, pkt_);
+          if (pktRc == AVERROR_EOF) {
+            avcodec_send_packet(codecCtx_, nullptr);
+            flushedDecoder = true;
+            break;
+          }
+          if (pktRc < 0) {
+            if (outError) *outError = "Video read error: " + avErrString(pktRc);
+            readError = true;
+            break;
+          }
+          if (pkt_->stream_index != videoStreamIdx_) {
+            av_packet_unref(pkt_);
+            continue;
+          }
+          hasPendingPacket = true;
         }
         const int sendRc = avcodec_send_packet(codecCtx_, pkt_);
+        if (sendRc == AVERROR(EAGAIN)) {
+          // Decoder input queue is full; drain frames first and retry this packet.
+          break;
+        }
         av_packet_unref(pkt_);
-        if (sendRc < 0 && sendRc != AVERROR(EAGAIN)) {
+        hasPendingPacket = false;
+        if (sendRc < 0) {
           continue;
         }
+        break;
+      }
+
+      if (readError) {
         break;
       }
 
@@ -605,7 +622,7 @@ class LibavVideoDecoder final : public IVideoDecoder {
           break;
         }
         if (rxRc == AVERROR_EOF) {
-          reachedEof_ = true;
+          reachedEof_.store(true, std::memory_order_release);
           stopReading = true;
           break;
         }
@@ -646,9 +663,12 @@ class LibavVideoDecoder final : public IVideoDecoder {
         }
       }
 
-      if (stopReading || reachedEof_ || flushedDecoder) {
+      if (stopReading || reachedEof_.load(std::memory_order_acquire) || flushedDecoder) {
         break;
       }
+    }
+    if (hasPendingPacket) {
+      av_packet_unref(pkt_);
     }
 
     if (!bestFrame) {
@@ -719,7 +739,7 @@ class LibavVideoDecoder final : public IVideoDecoder {
   VideoStreamInfo info_{};
   bool open_ = false;
   bool hasDecodedOnce_ = false;
-  bool reachedEof_ = false;
+  std::atomic<bool> reachedEof_{false};
   double lastDecodedPtsSec_ = 0.0;
   uint64_t nextFrameSerial_ = 1;
 

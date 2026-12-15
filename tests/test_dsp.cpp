@@ -1348,3 +1348,40 @@ TEST_CASE("AudioEngine::sampleWaveformPeaks builds accurate multi-resolution pea
   }
   CHECK(localMax == doctest::Approx(0.9f).epsilon(0.01));
 }
+
+TEST_CASE("PeakBarIndex MVar converges to peakBarIndex * a without exponential blowup") {
+  using namespace iota::dsp;
+  using namespace iota::model;
+
+  MVariableFloat mv;
+  mv.slots.push_back({"PeakBarIndex", 2.0f, 0.5f});
+
+  MVarEvaluator eval;
+  MVarEvalContext ctx;
+  ctx.dt = 1.0f / 60.0f;
+  ctx.peakBarIndex = 0.5f;
+
+  const uint64_t key = MVarEvaluator::makeKey(1, "position");
+  iota::core::Vec2 out{};
+  for (int i = 0; i < 180; ++i) {
+    out = eval.evaluateVec2(key, mv, ctx);
+  }
+  CHECK(out.x == doctest::Approx(0.5f * 2.0f).epsilon(0.02));
+  CHECK(out.y == doctest::Approx(0.5f * 2.0f).epsilon(0.02));
+}
+
+TEST_CASE("AudioEngine::loadTrack expands 1-channel mono track to stereo safely") {
+  using namespace iota::audio;
+
+  AudioTrackData track;
+  track.sampleRate = 44100;
+  track.channels = 1;
+  track.durationSec = 0.1;
+  track.monoPcm.assign(4410, 0.25f);
+  track.interleavedPcm = track.monoPcm;
+
+  AudioEngine engine;
+  REQUIRE(engine.loadTrack(std::move(track)));
+  CHECK(engine.hasTrack());
+  CHECK(engine.durationSeconds() == doctest::Approx(0.1).epsilon(0.01));
+}

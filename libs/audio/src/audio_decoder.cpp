@@ -151,6 +151,13 @@ ProcessResult runChildCaptureStdout(const std::vector<std::string>& args) {
   fcntl(pipefd[0], F_SETFD, FD_CLOEXEC);
   fcntl(pipefd[1], F_SETFD, FD_CLOEXEC);
 
+  std::vector<char*> argv;
+  argv.reserve(args.size() + 1);
+  for (const auto& s : args) {
+    argv.push_back(const_cast<char*>(s.c_str()));
+  }
+  argv.push_back(nullptr);
+
   const pid_t pid = fork();
   if (pid < 0) {
     close(pipefd[0]);
@@ -170,12 +177,6 @@ ProcessResult runChildCaptureStdout(const std::vector<std::string>& args) {
         close(devNull);
       }
     }
-    std::vector<char*> argv;
-    argv.reserve(args.size() + 1);
-    for (const auto& s : args) {
-      argv.push_back(const_cast<char*>(s.c_str()));
-    }
-    argv.push_back(nullptr);
     execvp(argv[0], argv.data());
     _exit(127);
   }

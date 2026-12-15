@@ -826,6 +826,7 @@ void Gl45RenderDevice::updateTexture2D(TextureHandle tex, int width, int height,
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgbaPixels);
   } else {
     glTexImage2D(GL_TEXTURE_2D, 0, toGlInternalFormat(rec->format), width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgbaPixels);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     rec->width = width;
     rec->height = height;
     rec->hasMipmaps = false;
@@ -1063,12 +1064,13 @@ void Gl45RenderDevice::resizeRenderTarget(RenderTargetHandle rt, int width, int 
     return;
   }
   const GLint internalFormat = toGlInternalFormat(texRec->format);
+  const GLenum uploadFormat = toGlUploadFormat(texRec->format);
   const GLenum pixelType = toGlUploadPixelType(texRec->format, false);
   glBindTexture(GL_TEXTURE_2D, texRec->glId);
   if (impl_->cachedActiveTexUnit >= 0 && impl_->cachedActiveTexUnit < 16) {
     impl_->cachedBoundTex[static_cast<size_t>(impl_->cachedActiveTexUnit)] = kInvalidGlId;
   }
-  glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, width, height, 0, GL_RGBA, pixelType, nullptr);
+  glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, width, height, 0, uploadFormat, pixelType, nullptr);
   glBindTexture(GL_TEXTURE_2D, 0);
   texRec->width = width;
   texRec->height = height;

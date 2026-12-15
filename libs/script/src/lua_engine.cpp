@@ -16,6 +16,7 @@
 #include "iota/script/lua_engine.hpp"
 
 #include "iota/core/types.hpp"
+#include "iota/model/hierarchy_ops.hpp"
 #include "iota/model/keyframes.hpp"
 #include "iota/model/measured_var.hpp"
 #include "iota/model/property.hpp"
@@ -454,8 +455,14 @@ int luaLayerDuplicate(lua_State* L) {
   }
   auto copy = comp.elements[static_cast<size_t>(ei)];
   if (!copy.displayName.empty()) copy.displayName += " Copy";
+  iota::model::assignFreshElementId(*st->ctx->project, copy);
   const int newIdx = ei + 1;
   comp.elements.insert(comp.elements.begin() + newIdx, std::move(copy));
+  for (auto& tr : st->ctx->project->desktopTracks) {
+    if (tr.compositionIndex == ci && tr.elementIndex >= newIdx) {
+      ++tr.elementIndex;
+    }
+  }
   st->mutated = true;
   pushLayerObject(L, ci, newIdx, comp.elements[static_cast<size_t>(newIdx)]);
   return 1;
@@ -619,7 +626,9 @@ int luaCompAddLayer(lua_State* L) {
     return luaL_error(L, "Unknown layer type '%s'", typeStr ? typeStr : "");
   }
   auto& comp = requireComp(L, ci, st);
-  comp.elements.push_back(iota::model::createDefaultElement(elType));
+  auto el = iota::model::createDefaultElement(elType);
+  iota::model::assignFreshElementId(*st->ctx->project, el);
+  comp.elements.push_back(std::move(el));
   const int newIdx = static_cast<int>(comp.elements.size()) - 1;
   st->mutated = true;
   pushLayerObject(L, ci, newIdx, comp.elements.back());

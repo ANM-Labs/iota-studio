@@ -325,3 +325,38 @@ TEST_CASE("LiveScript metadata round-trips through Project JSON serialization") 
   CHECK(parsed->metadata.liveScriptEnabled == true);
   CHECK(parsed->metadata.liveScriptCode == proj.metadata.liveScriptCode);
 }
+
+TEST_CASE("Lua layer:duplicate() and comp:addLayer() assign fresh _id and shift keyframe tracks") {
+  iota::model::Project proj = iota::model::createStarterProject();
+  REQUIRE(!proj.compositions.empty());
+  REQUIRE(proj.compositions[0].elements.size() >= 2);
+
+  const int origId0 = proj.compositions[0].elements[0].runtimeId();
+  // Put a keyframe on element index 1 (0-based), then duplicate element index 0 (Lua 1-based layer 1).
+  iota::model::upsertKeyframe(
+      proj.desktopTracks, 0, 1, "opacity", iota::model::KeyframeValueType::Float, {3.0, 0.5f});
+
+  iota::script::ScriptContext ctx;
+  ctx.project = &proj;
+
+  const auto res = iota::script::runScript(
+      "local comp = project.comp(1)\n"
+      "local dup = comp:layers()[1]:duplicate()\n"
+      "local added = comp:addLayer('Image')\n"
+      "assert(dup.index == 2)\n"
+      "assert(added.index > 2)\n",
+      ctx);
+
+  INFO("Lua error: " << res.error);
+  CHECK(res.ok);
+  CHECK(res.mutated);
+  REQUIRE(proj.compositions[0].elements.size() >= 3);
+  const int dupId = proj.compositions[0].elements[1].runtimeId();
+  const int addedId = proj.compositions[0].elements.back().runtimeId();
+  CHECK(dupId > 0);
+  CHECK(dupId != origId0);
+  CHECK(addedId > 0);
+  CHECK(addedId != dupId);
+  REQUIRE(proj.desktopTracks.size() == 1);
+  CHECK(proj.desktopTracks[0].elementIndex == 2);
+}

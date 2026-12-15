@@ -434,6 +434,8 @@ iota::model::KeyframeTrack parseKeyframeTrack(const Json& tj) {
       tr.keyframes.push_back(std::move(kf));
     }
   }
+  std::stable_sort(tr.keyframes.begin(), tr.keyframes.end(),
+                   [](const Keyframe& a, const Keyframe& b) { return a.timeSec < b.timeSec; });
   return tr;
 }
 

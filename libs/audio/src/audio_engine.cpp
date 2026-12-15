@@ -248,6 +248,16 @@ bool AudioEngine::loadTrack(AudioTrackData track, std::string* /*outError*/) {
   if (track.monoPcm.empty() && !track.interleavedPcm.empty()) {
     rebuildMonoAndDuration(track);
   }
+  if (track.channels == 1 && !track.monoPcm.empty() &&
+      track.interleavedPcm.size() == track.monoPcm.size()) {
+    std::vector<float> stereo(track.monoPcm.size() * 2);
+    for (size_t i = 0; i < track.monoPcm.size(); ++i) {
+      stereo[i * 2] = track.monoPcm[i];
+      stereo[i * 2 + 1] = track.monoPcm[i];
+    }
+    track.interleavedPcm = std::move(stereo);
+    track.channels = 2;
+  }
   auto mips = buildWaveformMips(track.monoPcm);
   impl_->playing.store(false, std::memory_order_release);
   int sampleRate = 44100;

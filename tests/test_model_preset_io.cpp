@@ -1251,3 +1251,36 @@ TEST_CASE("Multi-Composition: stable IDs, per-comp settings, cycle detection, sa
   CHECK(reloaded->metadata.mainCompositionId != id2);
   CHECK(findCompositionIndexById(*reloaded, reloaded->metadata.mainCompositionId) >= 0);
 }
+
+TEST_CASE("parseProjectJsonString sorts out-of-order keyframes on load") {
+  const std::string json = R"({
+    "ver": "10",
+    "template": 0,
+    "compositions": [{"v": "Composition", "objType": "Composition", "_name": "Comp", "elements": []}],
+    "_desktopExt": {
+      "keyframeTracks": [{
+        "comp": 0,
+        "elem": -1,
+        "prop": "opacity",
+        "type": "float",
+        "keys": [
+          {"t": 5.0, "v": 0.0, "ease": "Linear"},
+          {"t": 1.0, "v": 1.0, "ease": "Linear"},
+          {"t": 3.0, "v": 0.5, "ease": "Linear"}
+        ]
+      }]
+    }
+  })";
+  std::string err;
+  const auto parsed = iota::preset_io::parseProjectJsonString(json, &err);
+  REQUIRE_MESSAGE(parsed.has_value(), err);
+  REQUIRE(parsed->desktopTracks.size() == 1);
+  const auto& kfs = parsed->desktopTracks[0].keyframes;
+  REQUIRE(kfs.size() == 3);
+  CHECK(kfs[0].timeSec == doctest::Approx(1.0));
+  CHECK(kfs[1].timeSec == doctest::Approx(3.0));
+  CHECK(kfs[2].timeSec == doctest::Approx(5.0));
+  const auto v = iota::model::evaluateKeyframeTrack(parsed->desktopTracks[0], 2.0);
+  REQUIRE(std::holds_alternative<float>(v));
+  CHECK(std::get<float>(v) == doctest::Approx(0.75f));
+}

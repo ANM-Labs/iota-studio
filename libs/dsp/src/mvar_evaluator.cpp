@@ -134,9 +134,9 @@ iota::core::Vec2 evalSlot(const iota::model::MeasuredVar& slot,
   }
   if (m == "PeakBarIndex") {
     const float followAlpha = frameRateIndependentAlpha(1.0f - std::clamp(b, 0.0f, 1.0f), ctx.dt);
-    const float v = lerpf(ctx.peakBarIndex, state.prev.x, 1.0f - followAlpha) * a;
-    state.prev = {v, v};
-    return state.prev;
+    const float smoothed = lerpf(ctx.peakBarIndex, state.prev.x, 1.0f - followAlpha);
+    state.prev = {smoothed, smoothed};
+    return {smoothed * a, smoothed * a};
   }
   if (m == "BeatRandomShake") {
     const float mag = std::clamp(active ? (ctx.beat * 2.5f) : 0.0f, 0.0f, 1.0f);
