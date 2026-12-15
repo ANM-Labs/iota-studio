@@ -3478,7 +3478,54 @@ struct SceneRenderer::Impl {
     } else if (el.type == iota::model::ElementType::StatText && pattern.empty()) {
       pattern = "{Fps} FPS";
     }
-    const std::string resolved = expandTextTokens(pattern, tctx);
+    std::string resolved;
+    if (const auto& overrides = liveScriptRuntime.textOverrides();
+        !overrides.empty() && !el.displayName.empty()) {
+      if (const auto it = overrides.find(el.displayName); it != overrides.end()) {
+        resolved = it->second;
+      } else {
+        resolved = expandTextTokens(pattern, tctx);
+      }
+    } else {
+      resolved = expandTextTokens(pattern, tctx);
+    }
+
+    // Native UTF-8 codepoint-safe typewriter reveal & optional blinking cursor
+    const float reveal = std::clamp(getFloatCI(p, "typewriterReveal", 1.0f), 0.0f, 1.0f);
+    if (reveal < 0.9999f) {
+      size_t totalCp = 0;
+      for (unsigned char ch : resolved) {
+        if ((ch & 0xC0u) != 0x80u) {
+          ++totalCp;
+        }
+      }
+      const size_t keepCp =
+          static_cast<size_t>(std::floor(reveal * static_cast<float>(totalCp) + 1e-4f));
+      size_t byteEnd = 0;
+      size_t seenCp = 0;
+      while (byteEnd < resolved.size()) {
+        if ((static_cast<unsigned char>(resolved[byteEnd]) & 0xC0u) != 0x80u) {
+          if (seenCp == keepCp) break;
+          ++seenCp;
+        }
+        ++byteEnd;
+      }
+      resolved.resize(byteEnd);
+
+      if (reveal > 0.0001f) {
+        const std::string cursorMode = getStringCI(p, "typewriterCursor", "None");
+        const bool blinkOn = std::fmod(std::max(0.0, tctx.timeCurrentSec), 0.56) < 0.36;
+        if (blinkOn) {
+          if (cursorMode == "Bar") {
+            resolved.push_back('|');
+          } else if (cursorMode == "Underscore") {
+            resolved.push_back('_');
+          } else if (cursorMode == "Block") {
+            resolved.append("\xE2\x96\x8C");
+          }
+        }
+      }
+    }
     const float resScale = static_cast<float>(std::min(width, height)) / 720.0f;
     const float fontSizePx = std::max(10.0f, static_cast<float>(getIntCI(p, "fontSize", 32)) * resScale);
     auto col = getColorArgbCI(p, "color", {255, 255, 255, 255});
@@ -5687,6 +5734,9 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
                                  ? project.metadata.workAreaEndSec
                                  : std::max(liveCtx.workAreaStartSec, mctx.trackDurationSec);
     liveCtx.markers = &project.metadata.markers;
+    liveCtx.trackTitle = audio.currentTitle();
+    liveCtx.trackArtist = audio.currentArtist();
+    liveCtx.trackAlbum = audio.currentAlbum();
     liveCtx.isPlaying = mctx.isPlaying;
     liveCtx.isExporting = mctx.isExporting;
     impl_->liveScriptRuntime.evaluateFrame(project.metadata.liveScriptCode, liveCtx);

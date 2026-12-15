@@ -648,6 +648,8 @@ Element createDefaultElement(ElementType type) {
       el.props.setColorArgb("outlineColor", {0, 0, 0, 255}, "crgba", "2_typography");
       el.props.setVec2("shadowOffset", {0.0f, 0.0f}, -40.0f, 40.0f, "2_typography");
       el.props.setColorArgb("shadowColor", {0, 0, 0, 180}, "crgba", "2_typography");
+      el.props.setFloat("typewriterReveal", 1.0f, 0.0f, 1.0f, "2_typography");
+      el.props.setString("typewriterCursor", "None", "sel None Bar Underscore Block", "2_typography");
       el.props.setString("MaskImage", "", kMaskImageChoices, "3_mask");
       el.props.setString("maskMode", "Transparency", kMaskModeChoices, "3_mask");
       el.props.setString("maskSpace", "LocalUV", kMaskSpaceChoices, "3_mask");

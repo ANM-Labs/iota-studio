@@ -793,6 +793,8 @@ constexpr PropertyDoc kSharedPropertyDocs[] = {
     {"outlineColor", "Outline Color", "RGBA color used for glyph outlines.", "Dark outlines keep white titles readable over bright spectrum explosions.", "RGBA"},
     {"shadowOffset", "Drop Shadow Offset", "Horizontal and vertical pixel offset of the rendered drop shadow.", "(0, 0) disables shadow drawing.", "px"},
     {"shadowColor", "Drop Shadow Color", "RGBA color and opacity of the text drop shadow.", "Soft translucent black improves legibility.", "RGBA"},
+    {"typewriterReveal", "Typewriter Reveal", "Fraction (0.0..1.0) of UTF-8 characters revealed from the start of the resolved text.", "Keyframe from 0.0 to 1.0 for true character-by-character typing on static text or live tokens like {Title}.", "0..1"},
+    {"typewriterCursor", "Typewriter Cursor", "Optional blinking cursor glyph appended while Typewriter Reveal is below 1.0 (None, Bar '|', Underscore '_', Block).", "Pair with keyframed Typewriter Reveal for clean terminal or cinema title typing.", ""},
 
     // BlurEffect
     {"sourceCompositionIndex", "Source Composition",

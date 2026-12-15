@@ -310,7 +310,40 @@ TEST_CASE("LiveScriptRuntime evaluates on_frame, uniforms, bars, markers, and ti
   ctx.maxInstructions = 20000;
   CHECK(!rt.evaluateFrame("function on_frame(ctx) while true do end end", ctx));
   CHECK(rt.uniforms().empty());
+  CHECK(rt.textOverrides().empty());
   CHECK(rt.lastError().find("instruction budget") != std::string::npos);
+}
+
+TEST_CASE("LiveScriptRuntime text.set, text.typewrite (UTF-8), and ctx.title/artist") {
+  iota::script::LiveScriptRuntime rt;
+  iota::script::LiveFrameContext ctx;
+  ctx.timeSec = 3.0;
+  ctx.durationSec = 10.0;
+  ctx.trackTitle = "Tendencies feat. \xE3\x83\x8A\xE3\x83\xBC\xE3\x82\xB9";  // "Tendencies feat. ナース" (20 codepoints)
+  ctx.trackArtist = "Aiyru & Ludicin";
+  ctx.trackAlbum = "Single";
+
+  const std::string hook = R"lua(
+    function on_frame(ctx)
+      text.set("Intro Song Title", text.typewrite(ctx.title, 0.90, "|"))
+      text.set("Artist", ctx.artist)
+      text.set("Full", text.typewrite(ctx.title, 1.0, "|"))
+      text.set("Empty", text.typewrite(ctx.title, 0.0, "|"))
+    end
+  )lua";
+
+  REQUIRE(rt.evaluateFrame(hook, ctx));
+  REQUIRE(rt.textOverrides().count("Intro Song Title") == 1);
+  // 0.90 * 20 = 18 codepoints -> "Tendencies feat. ナ|"
+  CHECK(rt.textOverrides().at("Intro Song Title") == "Tendencies feat. \xE3\x83\x8A|");
+  CHECK(rt.textOverrides().at("Artist") == "Aiyru & Ludicin");
+  CHECK(rt.textOverrides().at("Full") == ctx.trackTitle);
+  CHECK(rt.textOverrides().at("Empty") == "");
+
+  // Native Text element includes typewriterReveal and typewriterCursor defaults
+  const auto textEl = iota::model::createDefaultElement(iota::model::ElementType::Text);
+  CHECK(textEl.props.getFloat("typewriterReveal", -1.0f) == doctest::Approx(1.0f));
+  CHECK(textEl.props.getString("typewriterCursor", "") == "None");
 }
 
 TEST_CASE("LiveScript metadata round-trips through Project JSON serialization") {
