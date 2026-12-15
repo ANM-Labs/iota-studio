@@ -129,6 +129,7 @@ private val OpenSourceCredits = listOf(
     CreditEntry("miniaudio", "Audio playback & decoding (Public Domain / MIT-0)"),
     CreditEntry("KissFFT", "Fast Fourier Transform DSP (BSD-3-Clause)"),
     CreditEntry("miniz", "ZIP / .iota archive compression (MIT)"),
+    CreditEntry("Lua 5.4", "Embedded scripting & live shader hooks (MIT)"),
     CreditEntry("stb_image & stb_truetype", "Image & font rasterization (Public Domain / MIT)"),
     CreditEntry("Jetpack Compose & AndroidX", "Android declarative UI (Apache-2.0)"),
 )
@@ -143,6 +144,14 @@ fun SettingsScreen(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val appVersion = remember(context) {
+        try {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.7.0"
+        } catch (_: Exception) {
+            "2.7.0"
+        }
+    }
     var copiedDiag by remember { mutableStateOf(false) }
     var showErrorLog by remember { mutableStateOf(false) }
     val errorLogText = remember(showErrorLog) {
@@ -433,7 +442,7 @@ fun SettingsScreen(
                                     ""
                                 }
                                 val summary = buildString {
-                                    appendLine("Iota Studio Android v2.6.0 (Engine v2.6.0)")
+                                    appendLine("Iota Studio Android v$appVersion (Engine v$appVersion)")
                                     appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
                                     appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
                                     appendLine("GPU: $gpuInfo")
@@ -518,7 +527,7 @@ fun SettingsScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Engine v2.4.0 • Android 0.1.0-alpha",
+                                text = "Engine v$appVersion • Android",
                                 color = SetAccent,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.sp

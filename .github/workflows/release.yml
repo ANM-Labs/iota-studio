@@ -260,7 +260,9 @@ jobs:
             export IOTA_STORE_FILE="${RUNNER_TEMP}/iota-release.jks"
           fi
           VER="$(sed -nE 's/^[[:space:]]*project\([[:space:]]*IotaStudio[[:space:]]+VERSION[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt | head -n1)"
-          (cd apps/android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon -PIOTA_ABIS=arm64-v8a -PIOTA_VERSION_NAME="${VER}")
+          IFS='.' read -r VER_MAJ VER_MIN VER_PAT <<< "${VER}"
+          VER_CODE=$(( 10#${VER_MAJ} * 10000 + 10#${VER_MIN} * 100 + 10#${VER_PAT} ))
+          (cd apps/android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon -PIOTA_ABIS=arm64-v8a -PIOTA_VERSION_NAME="${VER}" -PIOTA_VERSION_CODE="${VER_CODE}")
           mkdir -p build/android-release
           cp apps/android/app/build/outputs/apk/release/app-release.apk "build/android-release/IotaStudio-v${VER}-android-arm64.apk"
 

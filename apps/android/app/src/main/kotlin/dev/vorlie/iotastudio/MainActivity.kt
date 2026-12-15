@@ -164,6 +164,7 @@ private fun IotaPlayerScreen() {
     val isCompactWidth = windowMetrics.isCompactWidth
 
     var settings by remember { mutableStateOf(SettingsStore.load(context)) }
+    val currentSettings by androidx.compose.runtime.rememberUpdatedState(settings)
     var activeView by remember { mutableStateOf(ActiveView.Studio) }
     var hudVisible by remember { mutableStateOf(true) }
     var inspectorOpen by remember { mutableStateOf(false) }
@@ -376,8 +377,8 @@ private fun IotaPlayerScreen() {
                         try {
                             context.contentResolver.openOutputStream(uri)?.use { out ->
                                 tmp.inputStream().use { inp -> inp.copyTo(out) }
+                                ""
                             } ?: "Could not open destination file"
-                            ""
                         } catch (e: Exception) {
                             e.message ?: "Failed to write .iota"
                         } finally {
@@ -419,7 +420,11 @@ private fun IotaPlayerScreen() {
                     config = config,
                     safDestinationUri = safUri,
                     cancelFlag = exportCancelFlag,
-                    onProgress = { prog -> exportProgress = prog },
+                    onProgress = { prog ->
+                        scope.launch(Dispatchers.Main.immediate) {
+                            exportProgress = prog
+                        }
+                    },
                 )
             }
             isExporting = false
@@ -535,7 +540,7 @@ private fun IotaPlayerScreen() {
                                     )
                                     val ok = IotaNative.nativeInit()
                                     if (ok) {
-                                        pushNativePerfSettings(settings)
+                                        pushNativePerfSettings(currentSettings)
                                         val info = IotaNative.nativeGetGpuInfo()
                                         post { gpuInfo = info }
                                         if (!loadedInitialTemplate) {

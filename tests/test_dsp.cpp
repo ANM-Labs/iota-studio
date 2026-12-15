@@ -1385,3 +1385,34 @@ TEST_CASE("AudioEngine::loadTrack expands 1-channel mono track to stereo safely"
   CHECK(engine.hasTrack());
   CHECK(engine.durationSeconds() == doctest::Approx(0.1).epsilon(0.01));
 }
+
+TEST_CASE("AudioEngine::appendStereoPcmChunk updates waveform mips for appended audio") {
+  using namespace iota::audio;
+
+  AudioTrackData track;
+  track.sampleRate = 44100;
+  track.channels = 2;
+  track.durationSec = 1.0;
+  track.interleavedPcm.assign(44100u * 2u, 0.0f);
+  rebuildMonoAndDuration(track);
+
+  AudioEngine engine;
+  REQUIRE(engine.loadTrack(std::move(track)));
+  const uint64_t rev = engine.trackRevision();
+
+  // Append 1 second with a peak of 0.8f in the middle.
+  std::vector<float> chunk(44100u * 2u, 0.0f);
+  chunk[22050u * 2u] = 0.8f;
+  chunk[22050u * 2u + 1u] = 0.8f;
+  REQUIRE(engine.appendStereoPcmChunk(chunk.data(), chunk.size(), rev));
+  CHECK(engine.durationSeconds() == doctest::Approx(2.0).epsilon(0.01));
+
+  std::vector<WaveformBin> bins;
+  engine.sampleWaveformPeaks(1.0, 2.0, 16, bins);
+  REQUIRE(bins.size() == 16);
+  float peak = 0.0f;
+  for (const auto& b : bins) {
+    peak = std::max(peak, b.maxVal);
+  }
+  CHECK(peak == doctest::Approx(0.8f).epsilon(0.02));
+}

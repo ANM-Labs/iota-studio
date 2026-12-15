@@ -307,6 +307,7 @@ bool AudioEngine::appendStereoPcmChunk(const float* interleavedStereo,
   const int sr = std::max(8000, impl_->track.sampleRate);
   impl_->track.durationSec =
       static_cast<double>(impl_->track.monoPcm.size()) / static_cast<double>(sr);
+  impl_->waveformMips = buildWaveformMips(impl_->track.monoPcm);
   impl_->totalFrames.store(impl_->track.monoPcm.size(), std::memory_order_release);
   return true;
 }

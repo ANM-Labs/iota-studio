@@ -1,10 +1,12 @@
 package dev.vorlie.iotastudio
 
 import android.content.Context
+import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import android.os.Build
 import java.nio.ByteOrder
 
 data class DecodedAudioPcm(
@@ -84,6 +86,7 @@ object AndroidAudioDecoder {
             val mime = inputFormat.getString(MediaFormat.KEY_MIME)!!
             var sampleRate = inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             var channels = inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+            var pcmEncoding = AudioFormat.ENCODING_PCM_16BIT
 
             val maxFrames = sampleRate.toLong() * MAX_DURATION_SEC
             val firstChunkTargetSamples = sampleRate * 2 * 3   // ~3s stereo for instant start
@@ -154,31 +157,87 @@ object AndroidAudioDecoder {
                         if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
                             channels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
                         }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                            outFmt.containsKey(MediaFormat.KEY_PCM_ENCODING)
+                        ) {
+                            pcmEncoding = outFmt.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                        }
                     }
                     outIdx >= 0 -> {
                         val outBuf = codec.getOutputBuffer(outIdx)
                         if (outBuf != null && bufferInfo.size > 0) {
                             outBuf.position(bufferInfo.offset)
                             outBuf.limit(bufferInfo.offset + bufferInfo.size)
-                            val shortBuf = outBuf.slice().order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-                            val sampleCount = shortBuf.remaining()
-                            val frameCount = sampleCount / channels
-                            if (frameCount > 0) {
-                                val stereo = FloatArray(frameCount * 2)
-                                val invScale = 1.0f / 32768.0f
-                                if (channels == 1) {
-                                    for (f in 0 until frameCount) {
-                                        val s = shortBuf.get(f) * invScale
-                                        stereo[f * 2] = s
-                                        stereo[f * 2 + 1] = s
-                                    }
-                                } else {
-                                    for (f in 0 until frameCount) {
-                                        val base = f * channels
-                                        stereo[f * 2] = shortBuf.get(base) * invScale
-                                        stereo[f * 2 + 1] = shortBuf.get(base + 1) * invScale
+                            val slice = outBuf.slice().order(ByteOrder.LITTLE_ENDIAN)
+                            var frameCount = 0
+                            var stereo: FloatArray? = null
+                            when (pcmEncoding) {
+                                AudioFormat.ENCODING_PCM_FLOAT -> {
+                                    val floatBuf = slice.asFloatBuffer()
+                                    frameCount = floatBuf.remaining() / channels
+                                    if (frameCount > 0) {
+                                        val arr = FloatArray(frameCount * 2)
+                                        if (channels == 1) {
+                                            for (f in 0 until frameCount) {
+                                                val s = floatBuf.get(f).coerceIn(-1.0f, 1.0f)
+                                                arr[f * 2] = s
+                                                arr[f * 2 + 1] = s
+                                            }
+                                        } else {
+                                            for (f in 0 until frameCount) {
+                                                val base = f * channels
+                                                arr[f * 2] = floatBuf.get(base).coerceIn(-1.0f, 1.0f)
+                                                arr[f * 2 + 1] = floatBuf.get(base + 1).coerceIn(-1.0f, 1.0f)
+                                            }
+                                        }
+                                        stereo = arr
                                     }
                                 }
+                                AudioFormat.ENCODING_PCM_8BIT -> {
+                                    frameCount = slice.remaining() / channels
+                                    if (frameCount > 0) {
+                                        val arr = FloatArray(frameCount * 2)
+                                        val invScale = 1.0f / 128.0f
+                                        if (channels == 1) {
+                                            for (f in 0 until frameCount) {
+                                                val s = ((slice.get(f).toInt() and 0xFF) - 128) * invScale
+                                                arr[f * 2] = s
+                                                arr[f * 2 + 1] = s
+                                            }
+                                        } else {
+                                            for (f in 0 until frameCount) {
+                                                val base = f * channels
+                                                arr[f * 2] = ((slice.get(base).toInt() and 0xFF) - 128) * invScale
+                                                arr[f * 2 + 1] = ((slice.get(base + 1).toInt() and 0xFF) - 128) * invScale
+                                            }
+                                        }
+                                        stereo = arr
+                                    }
+                                }
+                                else -> {
+                                    val shortBuf = slice.asShortBuffer()
+                                    frameCount = shortBuf.remaining() / channels
+                                    if (frameCount > 0) {
+                                        val arr = FloatArray(frameCount * 2)
+                                        val invScale = 1.0f / 32768.0f
+                                        if (channels == 1) {
+                                            for (f in 0 until frameCount) {
+                                                val s = shortBuf.get(f) * invScale
+                                                arr[f * 2] = s
+                                                arr[f * 2 + 1] = s
+                                            }
+                                        } else {
+                                            for (f in 0 until frameCount) {
+                                                val base = f * channels
+                                                arr[f * 2] = shortBuf.get(base) * invScale
+                                                arr[f * 2 + 1] = shortBuf.get(base + 1) * invScale
+                                            }
+                                        }
+                                        stereo = arr
+                                    }
+                                }
+                            }
+                            if (stereo != null && frameCount > 0) {
                                 pending.add(stereo)
                                 pendingSamples += stereo.size
                                 totalStereoFrames += frameCount.toLong()
