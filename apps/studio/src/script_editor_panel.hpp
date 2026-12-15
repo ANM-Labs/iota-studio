@@ -58,6 +58,7 @@ class ScriptEditorPanel {
 
   void render(iota::model::Project& project,
               bool& openWindow,
+              std::string_view liveScriptError,
               ImFont* codeFont,
               ScriptEditorActions& actions);
 
