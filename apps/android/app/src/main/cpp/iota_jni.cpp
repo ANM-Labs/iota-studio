@@ -426,6 +426,25 @@ nlohmann::json serializeElementProps(const iota::model::Element& el,
           {"min", minVal},
           {"max", maxVal},
       });
+    } else if (head == "mvarf2") {
+      const auto mv = el.props.getMVar(key);
+      const float vx = mv.slots.empty() ? 0.0f : mv.slots[0].a;
+      const float vy = mv.slots.empty() ? 0.0f : mv.slots[0].b;
+      if (!hasBounds) {
+        minVal = std::min(-1.0f, std::min(vx, vy));
+        maxVal = std::max(1.0f, std::max(vx, vy) * 2.0f);
+      }
+      if (maxVal <= minVal) maxVal = minVal + 1.0f;
+      propsJson.push_back({
+          {"key", key},
+          {"label", label},
+          {"kind", "vec2"},
+          {"group", groupName},
+          {"vec2X", vx},
+          {"vec2Y", vy},
+          {"min", minVal},
+          {"max", maxVal},
+      });
     } else if (head == "mvarf") {
       const auto mv = el.props.getMVar(key);
       const float v = mv.slots.empty() ? 0.0f : mv.slots[0].a;
@@ -518,6 +537,15 @@ void syncAllCustomShadersLocked() {
             const auto specs = iota::engine::parseShaderParamAnnotations(code);
             iota::engine::syncShaderParamsToElementProps(fx, specs);
           }
+        }
+      }
+    }
+    for (auto& fx : comp.effects) {
+      if (fx.type == iota::model::ElementType::CustomShader) {
+        const std::string code = fx.props.getString("fragmentShader", "");
+        if (!code.empty()) {
+          const auto specs = iota::engine::parseShaderParamAnnotations(code);
+          iota::engine::syncShaderParamsToElementProps(fx, specs);
         }
       }
     }
@@ -781,6 +809,7 @@ Java_dev_vorlie_iotastudio_IotaNative_nativeLoadProjectBytes(JNIEnv* env,
     return env->NewStringUTF(err.empty() ? "Failed to parse project" : err.c_str());
   }
 
+  size_t compCount = 0;
   {
     std::lock_guard<std::mutex> lock(gState.mutex);
     gState.project = std::move(*loaded);
@@ -788,10 +817,9 @@ Java_dev_vorlie_iotastudio_IotaNative_nativeLoadProjectBytes(JNIEnv* env,
     gState.commandStack.clear(gState.project);
     gState.projectDirty = false;
     gState.pendingProjectReset = true;
+    compCount = gState.project.compositions.size();
   }
-  IOTA_LOGI("Loaded project (%zu bytes, %zu compositions)",
-            buf.size(),
-            gState.project.compositions.size());
+  IOTA_LOGI("Loaded project (%zu bytes, %zu compositions)", buf.size(), compCount);
   return env->NewStringUTF("");
 }
 
@@ -1073,12 +1101,17 @@ Java_dev_vorlie_iotastudio_IotaNative_nativeSetPropertyFloat(JNIEnv* env,
           mv.slots[0].b = value;
         }
         el->props.setMVar(keyStr, mv, entry->typeTag, entry->groupTag);
+      } else if (!hasBounds) {
+        entry->value = static_cast<double>(value);
+      } else if (head == "f_r") {
+        entry->value = static_cast<double>(std::clamp(value, minVal, maxVal));
       } else {
         el->props.setFloat(keyStr, value, minVal, maxVal, entry->groupTag);
       }
     } else {
       el->props.setFloat(keyStr, value);
     }
+    gState.projectDirty = true;
   }
 }
 
@@ -1103,15 +1136,20 @@ Java_dev_vorlie_iotastudio_IotaNative_nativeSetPropertyInt(JNIEnv* env,
       float minVal = 0.0f;
       float maxVal = 100.0f;
       parseTypeTagBounds(entry->typeTag, head, hasBounds, minVal, maxVal);
-      el->props.setInt(keyStr,
-                       static_cast<int>(value),
-                       static_cast<int>(minVal),
-                       static_cast<int>(maxVal),
-                       entry->groupTag,
-                       head.empty() ? "i" : head);
+      if (!hasBounds) {
+        entry->value = static_cast<int64_t>(value);
+      } else {
+        el->props.setInt(keyStr,
+                         static_cast<int>(value),
+                         static_cast<int>(minVal),
+                         static_cast<int>(maxVal),
+                         entry->groupTag,
+                         head.empty() ? "i" : head);
+      }
     } else {
       el->props.setInt(keyStr, static_cast<int>(value));
     }
+    gState.projectDirty = true;
   }
 }
 
@@ -1189,6 +1227,18 @@ Java_dev_vorlie_iotastudio_IotaNative_nativeSetPropertyVec2(JNIEnv* env,
     if (auto* entry = el->props.find(keyStr)) {
       group = entry->groupTag;
       const auto parsed = iota::model::parseTypeTag(entry->typeTag);
+      if (parsed.tag == iota::model::PropertyTypeTag::MVarVec2f) {
+        auto mv = el->props.getMVar(keyStr);
+        if (mv.slots.empty()) {
+          mv.slots.push_back({"Constant", x, y});
+        } else {
+          mv.slots[0].a = x;
+          mv.slots[0].b = y;
+        }
+        el->props.setMVar(keyStr, mv, entry->typeTag, entry->groupTag);
+        gState.projectDirty = true;
+        return;
+      }
       if (parsed.hasBounds) {
         minVal = parsed.minVal;
         maxVal = parsed.maxVal;
@@ -1597,7 +1647,7 @@ Java_dev_vorlie_iotastudio_IotaNative_nativeRenderExportFrame(JNIEnv* /*env*/,
                                                                jboolean fxaa,
                                                                jboolean resetSim) {
   std::lock_guard<std::mutex> lock(gState.mutex);
-  if (!gState.glReady || !gState.renderer || !gState.device || width <= 0 || height <= 0) {
+  if (!gState.glReady || !gState.renderer || !gState.device || !gState.audio || width <= 0 || height <= 0) {
     return JNI_FALSE;
   }
 

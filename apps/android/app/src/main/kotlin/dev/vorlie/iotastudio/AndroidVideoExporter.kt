@@ -19,6 +19,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.view.Surface
+import java.util.concurrent.TimeUnit
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
@@ -155,7 +156,13 @@ object AndroidVideoExporter {
                     latch.countDown()
                 }
             }
-            latch.await()
+            while (!latch.await(250, TimeUnit.MILLISECONDS)) {
+                if (cancelFlag.get()) {
+                    // Give GL thread a brief grace period to abort cleanly before returning.
+                    latch.await(1500, TimeUnit.MILLISECONDS)
+                    break
+                }
+            }
 
             if (cancelFlag.get()) {
                 return ExportResult(success = false, errorMessage = "Export cancelled")
@@ -327,11 +334,14 @@ object AndroidVideoExporter {
                 videoEncoder.signalEndOfInputStream()
             }
             val timeoutUs = if (endOfStream) 10_000L else 0L
+            var eosTryAgainCount = 0
             while (true) {
+                if (cancelFlag.get()) break
                 val outIdx = videoEncoder.dequeueOutputBuffer(bufferInfo, timeoutUs)
                 when {
                     outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> {
                         if (!endOfStream) break
+                        if (++eosTryAgainCount >= 300) break
                     }
                     outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         check(!muxerStarted) { "Video output format changed after muxer started" }
