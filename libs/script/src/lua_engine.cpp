@@ -1477,6 +1477,7 @@ constexpr const char* kLiveRegKey = "__iota_live_runtime";
 
 struct LiveImplState {
   std::unordered_map<std::string, ScriptUniformValue> uniforms;
+  std::unordered_map<std::string, std::string> textOverrides;
   const LiveFrameContext* activeCtx = nullptr;
   size_t executedInstructions = 0;
   size_t maxInstructions = 200'000;
@@ -1547,6 +1548,53 @@ int luaShaderSetInt(lua_State* L) {
   u.i = static_cast<int>(luaL_checkinteger(L, 2));
   st->uniforms[name] = u;
   return 0;
+}
+
+int luaTextSet(lua_State* L) {
+  auto* st = getLiveState(L);
+  if (!st) return 0;
+  size_t nameLen = 0;
+  const char* name = luaL_checklstring(L, 1, &nameLen);
+  size_t valLen = 0;
+  const char* val = luaL_checklstring(L, 2, &valLen);
+  st->textOverrides[std::string(name, nameLen)] = std::string(val, valLen);
+  return 0;
+}
+
+int luaTextTypewrite(lua_State* L) {
+  size_t strLen = 0;
+  const char* strPtr = luaL_checklstring(L, 1, &strLen);
+  const double progress = std::clamp(static_cast<double>(luaL_checknumber(L, 2)), 0.0, 1.0);
+  size_t cursorLen = 0;
+  const char* cursorPtr = luaL_optlstring(L, 3, "", &cursorLen);
+
+  const std::string_view sv(strPtr, strLen);
+  size_t totalCp = 0;
+  for (size_t i = 0; i < sv.size(); ++i) {
+    if ((static_cast<unsigned char>(sv[i]) & 0xC0u) != 0x80u) {
+      ++totalCp;
+    }
+  }
+
+  const size_t keepCp = (progress >= 0.9999)
+                            ? totalCp
+                            : static_cast<size_t>(std::floor(progress * static_cast<double>(totalCp) + 1e-6));
+  size_t byteEnd = 0;
+  size_t seenCp = 0;
+  while (byteEnd < sv.size()) {
+    if ((static_cast<unsigned char>(sv[byteEnd]) & 0xC0u) != 0x80u) {
+      if (seenCp == keepCp) break;
+      ++seenCp;
+    }
+    ++byteEnd;
+  }
+
+  std::string out(sv.substr(0, byteEnd));
+  if (cursorLen > 0 && progress > 0.0001 && progress < 0.9999) {
+    out.append(cursorPtr, cursorLen);
+  }
+  lua_pushlstring(L, out.data(), out.size());
+  return 1;
 }
 
 int luaLiveCtxBar(lua_State* L) {
@@ -1651,6 +1699,13 @@ struct LiveScriptRuntime::Impl {
         {nullptr, nullptr},
     };
     registerLibTable(L, "shader", kShaderFuncs);
+
+    static constexpr luaL_Reg kTextFuncs[] = {
+        {"set", luaTextSet},
+        {"typewrite", luaTextTypewrite},
+        {nullptr, nullptr},
+    };
+    registerLibTable(L, "text", kTextFuncs);
     lua_sethook(L, liveInstructionHook, LUA_MASKCOUNT, 2000);
 
     // Pre-allocate reusable `ctx` table in the Lua registry so evaluateFrame()
@@ -1671,11 +1726,16 @@ LiveScriptRuntime::~LiveScriptRuntime() = default;
 
 void LiveScriptRuntime::clear() {
   impl_->state.uniforms.clear();
+  impl_->state.textOverrides.clear();
   impl_->lastError.clear();
 }
 
 const std::unordered_map<std::string, ScriptUniformValue>& LiveScriptRuntime::uniforms() const noexcept {
   return impl_->state.uniforms;
+}
+
+const std::unordered_map<std::string, std::string>& LiveScriptRuntime::textOverrides() const noexcept {
+  return impl_->state.textOverrides;
 }
 
 const std::string& LiveScriptRuntime::lastError() const noexcept {
@@ -1684,6 +1744,7 @@ const std::string& LiveScriptRuntime::lastError() const noexcept {
 
 bool LiveScriptRuntime::evaluateFrame(std::string_view code, const LiveFrameContext& ctx) {
   impl_->state.uniforms.clear();
+  impl_->state.textOverrides.clear();
   if (code.empty()) {
     impl_->lastError.clear();
     return true;
@@ -1773,6 +1834,12 @@ bool LiveScriptRuntime::evaluateFrame(std::string_view code, const LiveFrameCont
   lua_setfield(L, -2, "barCount");
   lua_pushinteger(L, static_cast<lua_Integer>(ctx.markers ? ctx.markers->size() : 0));
   lua_setfield(L, -2, "markerCount");
+  lua_pushlstring(L, ctx.trackTitle.data(), ctx.trackTitle.size());
+  lua_setfield(L, -2, "title");
+  lua_pushlstring(L, ctx.trackArtist.data(), ctx.trackArtist.size());
+  lua_setfield(L, -2, "artist");
+  lua_pushlstring(L, ctx.trackAlbum.data(), ctx.trackAlbum.size());
+  lua_setfield(L, -2, "album");
 
   const int callStatus = lua_pcall(L, 1, 0, 0);
   impl_->state.activeCtx = nullptr;
@@ -1781,6 +1848,7 @@ bool LiveScriptRuntime::evaluateFrame(std::string_view code, const LiveFrameCont
     impl_->lastError = msg ? msg : "Lua runtime error";
     lua_pop(L, 1);
     impl_->state.uniforms.clear();
+    impl_->state.textOverrides.clear();
     return false;
   }
 

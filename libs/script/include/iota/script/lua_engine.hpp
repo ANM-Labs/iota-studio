@@ -97,13 +97,17 @@ struct LiveFrameContext {
   double workAreaStartSec = 0.0;
   double workAreaEndSec = 0.0;
   const std::vector<iota::model::TimelineMarker>* markers = nullptr;
+  std::string trackTitle;
+  std::string trackArtist;
+  std::string trackAlbum;
   bool isPlaying = false;
   bool isExporting = false;
   size_t maxInstructions = 200'000;
 };
 
 /// Persistent sandboxed Lua 5.4 runtime that evaluates `on_frame(ctx)` once per frame
-/// and collects custom uniforms (`shader.setFloat/Vec2/Vec4/Int`) for GLSL CustomShaders.
+/// and collects custom uniforms (`shader.setFloat/Vec2/Vec4/Int`) and per-layer text
+/// overrides (`text.set(layerName, str)`) for live preview and offline export.
 class LiveScriptRuntime {
  public:
   LiveScriptRuntime();
@@ -116,6 +120,7 @@ class LiveScriptRuntime {
   void clear();
 
   [[nodiscard]] const std::unordered_map<std::string, ScriptUniformValue>& uniforms() const noexcept;
+  [[nodiscard]] const std::unordered_map<std::string, std::string>& textOverrides() const noexcept;
   [[nodiscard]] const std::string& lastError() const noexcept;
 
  private:
