@@ -653,17 +653,21 @@ void drawShortcutsPage() {
   static constexpr ShortcutRow kLayers[] = {
       {"Ctrl + C / Ctrl + X / Ctrl + V", "Copy / Cut / Paste selected keyframes (or selected layers/comp)"},
       {"Ctrl + D", "Duplicate selected layers or composition"},
+      {"Ctrl + Shift + C", "Pre-Compose selected layers into a nested composition"},
       {"Ctrl + Shift + D", "Split selected layer(s) at the current playhead time"},
       {"Delete / Backspace", "Delete selected keyframes (or selected layers/secondary comp)"},
-      {"Ctrl + A (Hierarchy)", "Select all layers in active composition"},
+      {"Ctrl + A", "Select all layers (or all keyframes when in Graph Editor)"},
       {"Ctrl + Up / Down", "Move selected layers up or down one slot"},
       {"Ctrl + Shift + Up / Down", "Send selected layers to top or bottom of composition"},
       {"F2 / Double-Click", "Rename selected layer or composition inline"},
+      {"F4", "Toggle Timeline Blend Modes / Switches (Lock, Shy) column"},
+      {"B / N", "Set Work Area Start / End to current playhead"},
+      {"M", "Add timeline marker at current playhead"},
       {"P / S / R / T", "Reveal Position / Scale / Rotation / Opacity track in Timeline"},
       {"U", "Toggle reveal of all animated properties on selected layers"},
       {"[ / ]", "Move layer In-Point or Out-Point to current playhead"},
       {"Alt + [ / Alt + ]", "Trim layer In-Point or Out-Point to current playhead"},
-      {"Alt + Drag (Clip Bar)", "Slip layer In/Out window & keyframes together without changing duration"},
+      {"Alt + Drag (Clip Bar)", "Slip layer In/Out window without moving keyframes (plain Drag moves both)"},
   };
   drawGroup("Layers & Timeline Editing", "##sc_layers", kLayers, sizeof(kLayers) / sizeof(kLayers[0]));
 

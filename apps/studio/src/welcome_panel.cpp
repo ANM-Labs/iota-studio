@@ -101,7 +101,7 @@ constexpr std::array<TutorialDef, 5> kTutorials = {{
         "Create controlled intros, camera pushes, fades, and effects like flickering neon text directly on the timeline.",
         TutorialActionKind::OpenTimelineDocs,
         {{
-            {"1. Arm Stopwatch (K)", "In the Inspector, click the stopwatch next to opacity, position, scale, blur, or shader @params."},
+            {"1. Arm Stopwatch", "In the Inspector, click the stopwatch next to opacity, position, scale, blur, or shader @params."},
             {"2. Reveal Animated (U)", "Select any layer and press U in the Timeline to focus only properties that have keyframes."},
             {"3. Shape Motion (F9)", "Right-click keyframes or press F9 for Easy Ease, Hold (instant jumps for flicker!), or Graph Editor."},
             {"4. Trim & Fade Bars", "Drag layer edges in Audio & Timeline to set In/Out points and pull fade handles cleanly."},

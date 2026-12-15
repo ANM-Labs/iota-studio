@@ -25,13 +25,16 @@ add_executable(iota_tests
   test_update_checker.cpp
   test_property_docs.cpp
   test_engine_gl.cpp
-  test_video_export.cpp
   test_video_layer.cpp
   test_shape_and_masks.cpp
   test_perf_metrics.cpp
   test_discord_presence.cpp
   test_lua_script.cpp
 )
+
+if(IOTA_ENABLE_VIDEO_EXPORT)
+  target_sources(iota_tests PRIVATE test_video_export.cpp)
+endif()
 
 target_link_libraries(iota_tests
   PRIVATE
@@ -44,13 +47,17 @@ target_link_libraries(iota_tests
     iota_rhi
     iota_rhi_gl45
     iota_engine
-    iota_export
     iota_discord
     glfw
     doctest::doctest
 )
 
+if(IOTA_ENABLE_VIDEO_EXPORT)
+  target_link_libraries(iota_tests PRIVATE iota_export)
+endif()
+
 if(IOTA_BUILD_MCP)
+  add_dependencies(iota_tests iota_mcp_app)
   target_sources(iota_tests PRIVATE test_mcp.cpp)
   target_compile_definitions(iota_tests PRIVATE
     IOTA_ENABLE_MCP=1

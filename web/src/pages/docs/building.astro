@@ -6,11 +6,13 @@ import { withBase } from '../../lib/url';
 const treeText = `.
 ├── apps/
 │   ├── studio/       # Dear ImGui docking editor (Desktop GL4.5 + WebAssembly WebGL2)
+│   ├── android/      # Kotlin + Jetpack Compose + GLES 3.0 Android app (JNI bridge)
 │   └── mcp/          # Opt-in stdio MCP server (iota_mcp) for AI co-creation & Live Bridge
 ├── libs/
 │   ├── core/         # Math types, color codecs (ARGB/HSLA), ZIP, procedural textures, update checker
 │   ├── model/        # Decoupled scene graph, PropertyBag, ProjectMetadata, MVar modes, Undo/Redo stack
 │   ├── preset_io/    # .iota / .viz / .json serialization, starter templates, ProjectLibrary registry
+│   ├── script/       # Sandboxed Lua 5.4 automation engine & per-frame on_frame(ctx) live shader hook
 │   ├── dsp/          # Waveform/kissfft/DFT analysis, SoundKeys bands, attack/release, splines
 │   ├── audio/        # Audio decoding (FFmpeg/miniaudio/WebAudio) and playback clock
 │   ├── rhi/          # Backend-agnostic Rendering Hardware Interface (IRenderDevice)
@@ -31,8 +33,9 @@ const treeText = `.
 └── CONTRIBUTING.md   # Contributor guidelines, coding invariants, and CI verification checklist`;
 
 const stack = [
-  ['Language & Build', 'C++20, CMake 3.24+, Ninja (CMakePresets.json), MSVC x64 (Windows) / GCC & Clang (Linux) / Emscripten 7.0+ (Web)'],
-  ['UI & Windowing', 'Dear ImGui (v1.93.0-docking, IMGUI_USE_WCHAR32), GLFW 3.4 (contrib.glfw3 on Web)'],
+  ['Language & Build', 'C++20, CMake 3.24+, Ninja (CMakePresets.json), MSVC x64 (Windows) / GCC & Clang (Linux) / Android NDK 27 / Emscripten 7.0+ (Web)'],
+  ['UI & Windowing', 'Dear ImGui (v1.93.0-docking, IMGUI_USE_WCHAR32), GLFW 3.4 (contrib.glfw3 on Web), Jetpack Compose (Android)'],
+  ['Scripting', 'Lua 5.4 (sandboxed automation macros & per-frame live shader hook)'],
   ['Typography', 'DirectWrite (Windows), FreeType + HarfBuzz + Fontconfig (Linux), stb_truetype + Noto Sans (Web)'],
   ['Graphics', 'OpenGL 4.5 Core & WebGL2 (GLES 3.0) via iota_rhi + GLM 1.0.1'],
   ['Audio Playback & DSP', 'miniaudio (WASAPI / PipeWire / PulseAudio / ALSA / WebAudio), kissfft (float), custom DFT filterbank'],
