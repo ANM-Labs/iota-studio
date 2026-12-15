@@ -779,7 +779,19 @@ void EditorApp::handleShortcuts() {
     actionDuplicateSelection();
   } else if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_A) &&
              (timelineState_.windowFocused || hierarchyState_.windowFocused)) {
-    if (selectedCompIdx_ >= 0 && selectedCompIdx_ < static_cast<int>(project_.compositions.size())) {
+    if (timelineState_.windowFocused &&
+        (timelineState_.graphEditorActive || !timelineState_.selectedKeys.empty())) {
+      timelineState_.selectedKeys.clear();
+      const int activeCi = timelineState_.activeCompIdx;
+      for (int ti = 0; ti < static_cast<int>(project_.desktopTracks.size()); ++ti) {
+        const auto& tr = project_.desktopTracks[static_cast<size_t>(ti)];
+        if (tr.compositionIndex != activeCi) continue;
+        for (int ki = 0; ki < static_cast<int>(tr.keyframes.size()); ++ki) {
+          timelineState_.selectedKeys.push_back({ti, ki});
+        }
+      }
+      timelineState_.syncPrimaryKeyFromSelection();
+    } else if (selectedCompIdx_ >= 0 && selectedCompIdx_ < static_cast<int>(project_.compositions.size())) {
       const int n = static_cast<int>(project_.compositions[static_cast<size_t>(selectedCompIdx_)].elements.size());
       std::vector<iota::model::ElementRef> allRefs;
       allRefs.reserve(static_cast<size_t>(n));
@@ -1000,8 +1012,22 @@ void EditorApp::actionCopySelection() {
 
 void EditorApp::actionCutSelection() {
   if (hierarchyState_.selectedElements.empty()) return;
+  std::vector<iota::model::ElementRef> unlocked;
+  for (const auto& r : hierarchyState_.selectedElements) {
+    if (r.compIdx >= 0 && r.compIdx < static_cast<int>(project_.compositions.size())) {
+      const auto& elems = project_.compositions[static_cast<size_t>(r.compIdx)].elements;
+      if (r.elemIdx >= 0 && r.elemIdx < static_cast<int>(elems.size()) &&
+          !elems[static_cast<size_t>(r.elemIdx)].props.getBool("locked", false)) {
+        unlocked.push_back(r);
+      }
+    }
+  }
+  if (unlocked.empty()) {
+    statusBanner_ = "Layer is locked (unlock in Timeline Switches to edit)";
+    return;
+  }
   std::optional<iota::model::ElementRef> fallbackSel;
-  auto clip = iota::model::cutElements(project_, hierarchyState_.selectedElements, &fallbackSel);
+  auto clip = iota::model::cutElements(project_, unlocked, &fallbackSel);
   if (clip.kind != iota::model::HierarchyClipboard::Kind::Empty) {
     const size_t nCut = clip.elements.size();
     hierarchyClipboard_ = std::move(clip);
@@ -1074,8 +1100,22 @@ void EditorApp::actionDuplicateSelection() {
 
 void EditorApp::actionDeleteSelection() {
   if (!hierarchyState_.selectedElements.empty()) {
-    const size_t nDel = hierarchyState_.selectedElements.size();
-    if (const auto fallback = iota::model::deleteElements(project_, hierarchyState_.selectedElements)) {
+    std::vector<iota::model::ElementRef> unlocked;
+    for (const auto& r : hierarchyState_.selectedElements) {
+      if (r.compIdx >= 0 && r.compIdx < static_cast<int>(project_.compositions.size())) {
+        const auto& elems = project_.compositions[static_cast<size_t>(r.compIdx)].elements;
+        if (r.elemIdx >= 0 && r.elemIdx < static_cast<int>(elems.size()) &&
+            !elems[static_cast<size_t>(r.elemIdx)].props.getBool("locked", false)) {
+          unlocked.push_back(r);
+        }
+      }
+    }
+    if (unlocked.empty()) {
+      statusBanner_ = "Layer is locked (unlock in Timeline Switches to edit)";
+      return;
+    }
+    const size_t nDel = unlocked.size();
+    if (const auto fallback = iota::model::deleteElements(project_, unlocked)) {
       setSingleSelection(fallback->compIdx, fallback->elemIdx);
       pushUndoState(nDel == 1 ? "Delete Layer" : "Delete Layers");
       statusBanner_ = "Deleted " + std::to_string(nDel) + " layer(s)";
@@ -1129,9 +1169,23 @@ void EditorApp::actionSplitSelectedLayers() {
       0.0, static_cast<double>(project_.compositions[static_cast<size_t>(ci)].props.getFloat("startOffsetSec", 0.0f)));
   const double compLocalPosSec = std::max(0.0, audio_.currentTimeSeconds() - compStartSec);
 
-  std::vector<iota::model::ElementRef> sources = hierarchyState_.selectedElements;
-  if (sources.empty() && selectedElemIdx_ >= 0) {
-    sources.push_back({selectedCompIdx_, selectedElemIdx_});
+  std::vector<iota::model::ElementRef> rawSources = hierarchyState_.selectedElements;
+  if (rawSources.empty() && selectedElemIdx_ >= 0) {
+    rawSources.push_back({selectedCompIdx_, selectedElemIdx_});
+  }
+  std::vector<iota::model::ElementRef> sources;
+  for (const auto& r : rawSources) {
+    if (r.compIdx >= 0 && r.compIdx < static_cast<int>(project_.compositions.size())) {
+      const auto& elems = project_.compositions[static_cast<size_t>(r.compIdx)].elements;
+      if (r.elemIdx >= 0 && r.elemIdx < static_cast<int>(elems.size()) &&
+          !elems[static_cast<size_t>(r.elemIdx)].props.getBool("locked", false)) {
+        sources.push_back(r);
+      }
+    }
+  }
+  if (sources.empty() && !rawSources.empty()) {
+    statusBanner_ = "Layer is locked (unlock in Timeline Switches to edit)";
+    return;
   }
   const auto created = iota::model::splitElementsAtTime(project_, sources, compLocalPosSec);
   if (!created.empty()) {
@@ -1405,8 +1459,13 @@ void EditorApp::actionTrimOrAlignLayer(bool isOut, bool alignInsteadOfTrim) {
   }
 
   bool changed = false;
+  bool sawLocked = false;
   for (int ei : targets) {
     auto& el = comp.elements[static_cast<size_t>(ei)];
+    if (el.props.getBool("locked", false)) {
+      sawLocked = true;
+      continue;
+    }
     if (!iota::model::elementSupportsTimelineTrim(el.type)) continue;
     const float curIn = std::max(0.0f, el.props.getFloat("inPointSec", 0.0f));
     const float curOut = el.props.getFloat("outPointSec", -1.0f);
@@ -1443,6 +1502,8 @@ void EditorApp::actionTrimOrAlignLayer(bool isOut, bool alignInsteadOfTrim) {
   if (changed) {
     pushUndoState(alignInsteadOfTrim ? (isOut ? "Align Layer Out-Point" : "Align Layer In-Point")
                                      : (isOut ? "Trim Layer Out-Point" : "Trim Layer In-Point"));
+  } else if (sawLocked) {
+    statusBanner_ = "Layer is locked (unlock in Timeline Switches to edit)";
   }
 }
 
@@ -1572,24 +1633,46 @@ void EditorApp::drawMenuBar() {
     const bool hasElemSel = !hierarchyState_.selectedElements.empty();
     const bool hasCompSel =
         (selectedCompIdx_ >= 0 && selectedCompIdx_ < static_cast<int>(project_.compositions.size()));
-    const bool canDeleteSel = hasElemSel || selectedCompIdx_ > 0;
+    const bool tlKeyCtx = timelineState_.windowFocused && !timelineState_.selectedKeys.empty();
+    const bool tlPasteCtx = timelineState_.windowFocused && !timelineState_.keyframeClipboard.items.empty();
+    const bool canDeleteSel = tlKeyCtx || hasElemSel || selectedCompIdx_ > 0;
     const bool canPrecomp = hierarchyState_.allSelectedInSameComp();
-    if (ImGui::MenuItem("Cut\tCtrl+X", nullptr, false, hasElemSel)) {
-      actionCutSelection();
+    if (ImGui::MenuItem("Cut\tCtrl+X", nullptr, false, tlKeyCtx || hasElemSel)) {
+      if (tlKeyCtx) {
+        actionCopyTimelineKeyframes();
+        actionDeleteTimelineKeyframes();
+      } else {
+        actionCutSelection();
+      }
     }
-    if (ImGui::MenuItem("Copy\tCtrl+C", nullptr, false, hasElemSel || hasCompSel)) {
-      actionCopySelection();
+    if (ImGui::MenuItem("Copy\tCtrl+C", nullptr, false, tlKeyCtx || hasElemSel || hasCompSel)) {
+      if (tlKeyCtx) {
+        actionCopyTimelineKeyframes();
+      } else {
+        actionCopySelection();
+      }
     }
-    if (ImGui::MenuItem("Paste\tCtrl+V", nullptr, false, hasHierarchyClipboard(true))) {
-      actionPasteClipboard();
+    if (ImGui::MenuItem("Paste\tCtrl+V", nullptr, false, tlPasteCtx || hasHierarchyClipboard(true))) {
+      if (tlPasteCtx) {
+        actionPasteTimelineKeyframes();
+      } else {
+        actionPasteClipboard();
+      }
     }
     if (ImGui::MenuItem("Duplicate\tCtrl+D", nullptr, false, hasElemSel || hasCompSel)) {
       actionDuplicateSelection();
     }
     if (ImGui::MenuItem("Delete\tDel", nullptr, false, canDeleteSel)) {
-      actionDeleteSelection();
+      if (tlKeyCtx) {
+        actionDeleteTimelineKeyframes();
+      } else {
+        actionDeleteSelection();
+      }
     }
-    if (ImGui::MenuItem("Pre-Compose Selected", nullptr, false, canPrecomp)) {
+    if (ImGui::MenuItem("Split Layer at Playhead\tCtrl+Shift+D", nullptr, false, hasElemSel)) {
+      actionSplitSelectedLayers();
+    }
+    if (ImGui::MenuItem("Pre-Compose Selected\tCtrl+Shift+C", nullptr, false, canPrecomp)) {
       actionPrecomposeSelection();
     }
     ImGui::Separator();
@@ -3895,11 +3978,13 @@ void EditorApp::drawExportModal() {
 
     ImGui::PushItemWidth(260.0f);
     if (ImGui::InputInt("Width", &exportCfg_.width)) {
-      exportCfg_.width = std::clamp(exportCfg_.width, 64, 7680);
+      exportCfg_.width = std::clamp((exportCfg_.width + 1) & ~1, 64, 7680);
     }
     if (ImGui::InputInt("Height", &exportCfg_.height)) {
-      exportCfg_.height = std::clamp(exportCfg_.height, 64, 7680);
+      exportCfg_.height = std::clamp((exportCfg_.height + 1) & ~1, 64, 7680);
     }
+    exportCfg_.width = std::clamp((exportCfg_.width + 1) & ~1, 64, 7680);
+    exportCfg_.height = std::clamp((exportCfg_.height + 1) & ~1, 64, 7680);
     if (ImGui::InputInt("Frame Rate (FPS)", &exportCfg_.fps)) {
       exportCfg_.fps = std::clamp(exportCfg_.fps, 1, 120);
     }
@@ -4030,6 +4115,19 @@ void EditorApp::drawExportModal() {
     }
     showWrappedTooltip(
         "Enter Start / End times as minutes:seconds.milliseconds (e.g. 01:29.500 or 01:29:500) instead of decimal seconds.");
+    const bool hasWorkArea =
+        (project_.metadata.workAreaStartSec >= 0.0 || project_.metadata.workAreaEndSec >= 0.0);
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!hasWorkArea);
+    if (ImGui::SmallButton("Use Work Area")) {
+      exportCfg_.startSec = std::max(0.0, project_.metadata.workAreaStartSec);
+      exportCfg_.endSec = (project_.metadata.workAreaEndSec >= 0.0) ? project_.metadata.workAreaEndSec : 0.0;
+      syncExportTimecodeBuffers();
+    }
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ImGui::SetTooltip("Set export Start/End times from the timeline's active B/N work area.");
+    }
 
     if (exportUseTimecode_) {
       if (ImGui::InputText("Start Time (MM:SS.mmm)", exportStartTcBuf_, sizeof(exportStartTcBuf_),
@@ -4685,7 +4783,7 @@ void EditorApp::openScriptsFolderPickerAndSave(bool installStarters) {
 
 void EditorApp::drawScriptEditorPanel() {
   ScriptEditorActions actions;
-  scriptEditor_.render(project_, showScriptEditorPanel_, codeFont_, actions);
+  scriptEditor_.render(project_, showScriptEditorPanel_, frameStats_.lastError, codeFont_, actions);
   if (actions.requestRun) {
     runLuaScriptAndApply(actions.runCode, actions.runChunkName);
   }

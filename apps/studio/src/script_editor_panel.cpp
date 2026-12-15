@@ -195,6 +195,7 @@ bool ScriptEditorPanel::isFocused() const noexcept {
 
 void ScriptEditorPanel::render(iota::model::Project& project,
                                bool& openWindow,
+                               std::string_view liveScriptError,
                                ImFont* codeFont,
                                ScriptEditorActions& actions) {
   if (!openWindow) {
@@ -257,8 +258,32 @@ void ScriptEditorPanel::render(iota::model::Project& project,
       impl_->liveDirty = true;
     }
     ImGui::SameLine();
-    ImGui::TextDisabled(impl_->liveDirty ? "(unsaved edits)" : (project.metadata.liveScriptEnabled ? "(active)" : "(inactive)"));
+    const bool isLiveLuaErr =
+        project.metadata.liveScriptEnabled && !liveScriptError.empty() &&
+        (liveScriptError.find("Live script") != std::string_view::npos ||
+         liveScriptError.find("Lua") != std::string_view::npos ||
+         liveScriptError.find("live_script.lua") != std::string_view::npos);
+    if (isLiveLuaErr) {
+      ImGui::TextColored(ImVec4(1.0f, 0.42f, 0.42f, 1.0f), "(error)");
+    } else if (project.metadata.liveScriptEnabled && !impl_->liveDirty) {
+      ImGui::TextColored(ImVec4(0.45f, 0.92f, 0.55f, 1.0f), "(active - OK)");
+    } else {
+      ImGui::TextDisabled(impl_->liveDirty ? "(unsaved edits)" : "(inactive)");
+    }
     ImGui::TextDisabled("Runs every frame in preview & MP4 export. Bind uniforms via shader.setFloat/Vec2/Vec4/Int().");
+
+    if (isLiveLuaErr) {
+      impl_->liveEditor.SetErrorMarkers(parseLuaErrorMarkers(liveScriptError));
+      ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.28f, 0.08f, 0.09f, 0.95f));
+      if (ImGui::BeginChild("##LiveScriptErrorBanner", ImVec2(0.0f, 44.0f), true)) {
+        const std::string errStr(liveScriptError);
+        ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.55f, 1.0f), "Runtime Error: %s", errStr.c_str());
+      }
+      ImGui::EndChild();
+      ImGui::PopStyleColor();
+    } else {
+      impl_->liveEditor.SetErrorMarkers({});
+    }
 
     if (codeFont) ImGui::PushFont(codeFont);
     impl_->liveEditor.Render("##LuaLiveHookCode", ImVec2(0.0f, 0.0f), true);
