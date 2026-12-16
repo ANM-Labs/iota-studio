@@ -147,9 +147,9 @@ fun SettingsScreen(
     val appVersion = remember(context) {
         try {
             @Suppress("DEPRECATION")
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.7.0"
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.8.0"
         } catch (_: Exception) {
-            "2.7.0"
+            "2.8.0"
         }
     }
     var copiedDiag by remember { mutableStateOf(false) }

@@ -22,6 +22,7 @@
 #include "iota/engine/scene_renderer.hpp"
 #include "iota/engine/shader_params.hpp"
 #include "iota/model/command_stack.hpp"
+#include "iota/model/lrc_parser.hpp"
 #include "iota/model/scene.hpp"
 #include "iota/preset_io/preset_io.hpp"
 #include "iota/rhi/webgl2_device.hpp"
@@ -1274,6 +1275,9 @@ Java_dev_vorlie_iotastudio_IotaNative_nativeSetPropertyString(JNIEnv* env,
       if (!entry->groupTag.empty()) group = entry->groupTag;
     }
     el->props.setString(keyStr, valStr, tag, group);
+    if (el->type == iota::model::ElementType::Lyrics && keyStr == "lyricPreset") {
+      iota::model::applyLyricPreset(el->props, valStr);
+    }
     if (auto* updated = el->props.find(keyStr); updated && tag.rfind("_child", 0) == 0) {
       iota::model::seedVariantChildren(*updated, keyStr, valStr);
     }

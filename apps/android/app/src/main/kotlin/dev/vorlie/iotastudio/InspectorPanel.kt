@@ -93,7 +93,7 @@ private val ColorSwatches = listOf(
 )
 
 private val AddableLayerGroups = listOf(
-    "Visualizers" to listOf("Bars", "ParticleForm", "Particles", "Shape", "Text", "Image"),
+    "Visualizers" to listOf("Bars", "ParticleForm", "Particles", "Shape", "Text", "Lyrics", "Image"),
     "Shaders & FX" to listOf("CustomShader", "BlurEffect", "RgbSplitEffect", "MotionBlurEffect", "ShakeEffect", "MirrorEffect"),
     "Audio" to listOf("AudioProvider", "SoundKeys"),
 )
