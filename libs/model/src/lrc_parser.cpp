@@ -192,7 +192,338 @@ size_t countUtf8Codepoints(std::string_view sv) noexcept {
   return n;
 }
 
+bool looksLikeLyricsFileYaml(std::string_view input) noexcept {
+  size_t pos = 0;
+  int checkedLines = 0;
+  while (pos < input.size() && checkedLines < 12) {
+    size_t nl = input.find('\n', pos);
+    if (nl == std::string_view::npos) nl = input.size();
+    const std::string_view line = trimSpaces(input.substr(pos, nl - pos));
+    pos = (nl < input.size()) ? (nl + 1) : input.size();
+    if (line.empty() || line.front() == '#' || line == "---") continue;
+    ++checkedLines;
+    if (line.front() == '[') return false;
+    if (line.rfind("version:", 0) == 0 ||
+        line.rfind("metadata:", 0) == 0 ||
+        line.rfind("lines:", 0) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+std::string parseYamlScalarString(std::string_view raw) {
+  raw = trimSpaces(raw);
+  if (raw.empty()) return {};
+
+  if (raw.front() == '"') {
+    std::string out;
+    out.reserve(raw.size());
+    for (size_t i = 1; i < raw.size(); ++i) {
+      const char c = raw[i];
+      if (c == '\\' && i + 1 < raw.size()) {
+        const char next = raw[++i];
+        switch (next) {
+          case 'n': out.push_back('\n'); break;
+          case 'r': out.push_back('\r'); break;
+          case 't': out.push_back('\t'); break;
+          case '"': out.push_back('"'); break;
+          case '\\': out.push_back('\\'); break;
+          default: out.push_back(next); break;
+        }
+      } else if (c == '"') {
+        break;
+      } else {
+        out.push_back(c);
+      }
+    }
+    return out;
+  }
+
+  if (raw.front() == '\'') {
+    std::string out;
+    out.reserve(raw.size());
+    for (size_t i = 1; i < raw.size(); ++i) {
+      if (raw[i] == '\'') {
+        if (i + 1 < raw.size() && raw[i + 1] == '\'') {
+          out.push_back('\'');
+          ++i;
+        } else {
+          break;
+        }
+      } else {
+        out.push_back(raw[i]);
+      }
+    }
+    return out;
+  }
+
+  // Unquoted scalar: strip trailing comment (` # ...`) if present
+  for (size_t i = 0; i < raw.size(); ++i) {
+    if (raw[i] == '#' && (i == 0 || raw[i - 1] == ' ' || raw[i - 1] == '\t')) {
+      raw = trimSpaces(raw.substr(0, i));
+      break;
+    }
+  }
+  if (raw == "null" || raw == "~") return {};
+  return std::string(raw);
+}
+
+bool parseYamlNumber(std::string_view raw, double& outVal) noexcept {
+  const std::string s = parseYamlScalarString(raw);
+  if (s.empty()) return false;
+  char* endPtr = nullptr;
+  const double v = std::strtod(s.c_str(), &endPtr);
+  if (endPtr == s.c_str() || !std::isfinite(v)) return false;
+  outVal = v;
+  return true;
+}
+
+bool parseYamlBool(std::string_view raw, bool defaultVal) noexcept {
+  std::string s = parseYamlScalarString(raw);
+  for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  if (s == "true" || s == "yes" || s == "1") return true;
+  if (s == "false" || s == "no" || s == "0") return false;
+  return defaultVal;
+}
+
+bool splitYamlKeyValue(std::string_view content, std::string_view& outKey, std::string_view& outVal) noexcept {
+  const size_t colon = content.find(':');
+  if (colon == std::string_view::npos || colon == 0) return false;
+  // Require colon at end of line or followed by whitespace (avoid splitting inside URLs/timestamps)
+  if (colon + 1 < content.size() && content[colon + 1] != ' ' && content[colon + 1] != '\t') {
+    return false;
+  }
+  outKey = trimSpaces(content.substr(0, colon));
+  outVal = (colon + 1 < content.size()) ? trimSpaces(content.substr(colon + 1)) : std::string_view{};
+  return !outKey.empty();
+}
+
 }  // namespace
+
+LrcDocument parseLyricsFileYaml(std::string_view input, double maxLineHoldSec) {
+  LrcDocument doc;
+  if (input.empty()) return doc;
+
+  // Strip UTF-8 BOM if present.
+  if (input.size() >= 3 &&
+      static_cast<unsigned char>(input[0]) == 0xEF &&
+      static_cast<unsigned char>(input[1]) == 0xBB &&
+      static_cast<unsigned char>(input[2]) == 0xBF) {
+    input.remove_prefix(3);
+  }
+
+  enum class Section { None, Metadata, Lines, Plain };
+  Section section = Section::None;
+  bool instrumental = false;
+
+  struct RawWord {
+    std::string text;
+    double startMs = -1.0;
+    double endMs = -1.0;
+  };
+  struct RawLine {
+    std::string text;
+    double startMs = -1.0;
+    double endMs = -1.0;
+    std::vector<RawWord> words;
+    size_t order = 0;
+  };
+
+  std::vector<RawLine> rawLines;
+  int lineItemIndent = -1;
+  int wordsSectionIndent = -1;
+  int wordItemIndent = -1;
+  bool inWords = false;
+
+  size_t pos = 0;
+  while (pos < input.size()) {
+    size_t nl = input.find('\n', pos);
+    if (nl == std::string_view::npos) nl = input.size();
+    std::string_view rawLine = input.substr(pos, nl - pos);
+    pos = (nl < input.size()) ? (nl + 1) : input.size();
+    if (!rawLine.empty() && rawLine.back() == '\r') rawLine.remove_suffix(1);
+
+    // Measure leading spaces
+    int indent = 0;
+    while (indent < static_cast<int>(rawLine.size()) && rawLine[static_cast<size_t>(indent)] == ' ') {
+      ++indent;
+    }
+    const std::string_view trimmed = trimSpaces(rawLine);
+    if (trimmed.empty() || trimmed.front() == '#' || trimmed == "---" || trimmed == "...") {
+      continue;
+    }
+
+    // Top-level section header (indent == 0)
+    if (indent == 0 && trimmed.front() != '-') {
+      inWords = false;
+      wordsSectionIndent = -1;
+      wordItemIndent = -1;
+      std::string_view key, val;
+      if (splitYamlKeyValue(trimmed, key, val)) {
+        if (key == "metadata") {
+          section = Section::Metadata;
+        } else if (key == "lines") {
+          section = Section::Lines;
+        } else if (key == "plain") {
+          section = Section::Plain;
+        } else {
+          section = Section::None;
+        }
+      }
+      continue;
+    }
+
+    if (section == Section::Metadata) {
+      std::string_view key, val;
+      if (splitYamlKeyValue(trimmed, key, val)) {
+        if (key == "title") doc.title = parseYamlScalarString(val);
+        else if (key == "artist") doc.artist = parseYamlScalarString(val);
+        else if (key == "album") doc.album = parseYamlScalarString(val);
+        else if (key == "instrumental") instrumental = parseYamlBool(val, false);
+        else if (key == "offset_ms") {
+          double off = 0.0;
+          if (parseYamlNumber(val, off)) doc.offsetMs = off;
+        }
+      }
+      continue;
+    }
+
+    if (section != Section::Lines) {
+      continue;
+    }
+
+    // Inside `lines:`
+    const bool isSeqItem = (trimmed.front() == '-' && (trimmed.size() == 1 || trimmed[1] == ' ' || trimmed[1] == '\t'));
+    if (inWords && indent <= wordsSectionIndent && !(isSeqItem && indent == wordItemIndent)) {
+      inWords = false;
+      wordItemIndent = -1;
+    }
+
+    if (isSeqItem) {
+      const std::string_view afterDash = (trimmed.size() > 1) ? trimSpaces(trimmed.substr(1)) : std::string_view{};
+      if (inWords && (wordItemIndent < 0 || indent >= wordItemIndent)) {
+        if (wordItemIndent < 0) wordItemIndent = indent;
+        if (!rawLines.empty()) {
+          rawLines.back().words.push_back(RawWord{});
+          std::string_view key, val;
+          if (splitYamlKeyValue(afterDash, key, val)) {
+            auto& w = rawLines.back().words.back();
+            if (key == "text") w.text = parseYamlScalarString(val);
+            else if (key == "start_ms") parseYamlNumber(val, w.startMs);
+            else if (key == "end_ms") parseYamlNumber(val, w.endMs);
+          }
+        }
+      } else {
+        inWords = false;
+        wordsSectionIndent = -1;
+        wordItemIndent = -1;
+        if (lineItemIndent < 0) lineItemIndent = indent;
+        RawLine rl;
+        rl.order = rawLines.size();
+        std::string_view key, val;
+        if (splitYamlKeyValue(afterDash, key, val)) {
+          if (key == "text") rl.text = parseYamlScalarString(val);
+          else if (key == "start_ms") parseYamlNumber(val, rl.startMs);
+          else if (key == "end_ms") parseYamlNumber(val, rl.endMs);
+        }
+        rawLines.push_back(std::move(rl));
+      }
+      continue;
+    }
+
+    // Continuation key: value inside current word or current line
+    std::string_view key, val;
+    if (!splitYamlKeyValue(trimmed, key, val) || rawLines.empty()) continue;
+
+    if (inWords && !rawLines.back().words.empty()) {
+      auto& w = rawLines.back().words.back();
+      if (key == "text") w.text = parseYamlScalarString(val);
+      else if (key == "start_ms") parseYamlNumber(val, w.startMs);
+      else if (key == "end_ms") parseYamlNumber(val, w.endMs);
+    } else {
+      auto& rl = rawLines.back();
+      if (key == "text") rl.text = parseYamlScalarString(val);
+      else if (key == "start_ms") parseYamlNumber(val, rl.startMs);
+      else if (key == "end_ms") parseYamlNumber(val, rl.endMs);
+      else if (key == "words") {
+        inWords = true;
+        wordsSectionIndent = indent;
+        wordItemIndent = -1;
+      }
+    }
+  }
+
+  if (instrumental || rawLines.empty()) {
+    return doc;
+  }
+
+  const double offsetSec = doc.offsetMs * 0.001;
+  std::stable_sort(rawLines.begin(), rawLines.end(), [](const RawLine& a, const RawLine& b) {
+    if (std::abs(a.startMs - b.startMs) > 1e-3) return a.startMs < b.startMs;
+    return a.order < b.order;
+  });
+
+  std::vector<LyricLine> merged;
+  merged.reserve(rawLines.size());
+  for (const auto& rl : rawLines) {
+    if (rl.startMs < 0.0) continue;
+    const std::string cleanText(trimSpaces(rl.text));
+    if (cleanText.empty()) continue;
+
+    const double startSec = std::max(0.0, rl.startMs * 0.001 - offsetSec);
+    const double endSec = (rl.endMs >= rl.startMs)
+                              ? std::max(startSec, rl.endMs * 0.001 - offsetSec)
+                              : startSec;
+
+    if (!merged.empty() &&
+        std::abs(merged.back().startSec - startSec) <= 0.020 &&
+        merged.back().secondaryText.empty()) {
+      merged.back().secondaryText = cleanText;
+      continue;
+    }
+
+    LyricLine ll;
+    ll.startSec = startSec;
+    ll.endSec = endSec;
+    ll.text = cleanText;
+    ll.words.reserve(rl.words.size());
+    for (const auto& rw : rl.words) {
+      if (rw.startMs < 0.0 || rw.text.empty()) continue;
+      LyricWord w;
+      w.text = rw.text;
+      w.startSec = std::max(0.0, rw.startMs * 0.001 - offsetSec);
+      w.endSec = (rw.endMs >= rw.startMs) ? std::max(w.startSec, rw.endMs * 0.001 - offsetSec) : w.startSec;
+      ll.words.push_back(std::move(w));
+    }
+    merged.push_back(std::move(ll));
+  }
+
+  const double safeMaxHold = std::max(0.5, maxLineHoldSec);
+  for (size_t i = 0; i < merged.size(); ++i) {
+    auto& cur = merged[i];
+    if (cur.endSec <= cur.startSec + 1e-6) {
+      if (i + 1 < merged.size()) {
+        const double gap = merged[i + 1].startSec - cur.startSec;
+        cur.endSec = cur.startSec + std::min(std::max(gap, 0.1), safeMaxHold);
+      } else {
+        cur.endSec = cur.startSec + std::min(safeMaxHold, 6.0);
+      }
+    }
+    for (size_t w = 0; w < cur.words.size(); ++w) {
+      if (cur.words[w].endSec <= cur.words[w].startSec + 1e-6) {
+        if (w + 1 < cur.words.size()) {
+          cur.words[w].endSec = std::max(cur.words[w].startSec, cur.words[w + 1].startSec);
+        } else {
+          cur.words[w].endSec = std::max(cur.words[w].startSec, cur.endSec);
+        }
+      }
+    }
+  }
+
+  doc.lines = std::move(merged);
+  return doc;
+}
 
 LrcDocument parseLrc(std::string_view input, double maxLineHoldSec) {
   LrcDocument doc;
@@ -204,6 +535,10 @@ LrcDocument parseLrc(std::string_view input, double maxLineHoldSec) {
       static_cast<unsigned char>(input[1]) == 0xBB &&
       static_cast<unsigned char>(input[2]) == 0xBF) {
     input.remove_prefix(3);
+  }
+
+  if (looksLikeLyricsFileYaml(input)) {
+    return parseLyricsFileYaml(input, maxLineHoldSec);
   }
 
   struct RawEntry {

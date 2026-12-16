@@ -1252,14 +1252,14 @@ void EditorApp::drawInspectorPanel() {
           {"All Files (*.*)", "*"},
       };
       static constexpr platform::FileDialogFilter kLrcFilters[] = {
-          {"Lyrics (*.lrc;*.txt)", "lrc;txt"},
+          {"Lyrics (*.lrc;*.yaml;*.yml;*.txt)", "lrc;yaml;yml;txt"},
           {"All Files (*.*)", "*"},
       };
       const int compIdx = selectedCompIdx_;
       const int elemIdx = selectedElemIdx_;
       const std::string propName = actions.assetTargetPropName;
       const bool isLrc = (propName == "lrcAsset");
-      const char* dialogTitle = isLrc ? "Import Lyrics (.lrc) into Project" : "Import Image Asset into Preset";
+      const char* dialogTitle = isLrc ? "Import Lyrics (.lrc / .lyricsfile.yaml) into Project" : "Import Image Asset into Preset";
       const std::span<const platform::FileDialogFilter> filterSpan =
           isLrc ? std::span<const platform::FileDialogFilter>(kLrcFilters)
                 : std::span<const platform::FileDialogFilter>(kImageFilters);

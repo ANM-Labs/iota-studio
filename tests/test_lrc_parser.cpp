@@ -125,3 +125,77 @@ TEST_CASE("Lyrics element presets, serialization round-trip, and Lua ctx.lyric f
   CHECK(rt.uniforms().at("u_lp").f[0] == doctest::Approx(0.65f));
   CHECK(rt.textOverrides().at("Echo") == "Falling through the starlight / Second line here");
 }
+
+TEST_CASE("Lyricsfile YAML (.lyricsfile.yaml v1.0) auto-detection, word timing, escapes, and instrumental") {
+  const std::string yaml = R"yaml(version: "1.0"
+
+metadata:
+  title: "GIRLS"
+  artist: "K/DA; DJ Sona"
+  album: "FIRESTARTER"
+  duration_ms: 124853
+  offset_ms: 100
+  language: "en"
+  instrumental: false
+
+lines:
+  - text: "Girls will be \"girls\", yeah"
+    start_ms: 7840
+    end_ms: 11200
+    words:
+      - text: "Girls "
+        start_ms: 7840
+        end_ms: 8320
+      - text: 'will '
+        start_ms: 8320
+        end_ms: 8580
+      - text: "be \"girls\", yeah"
+        start_ms: 8580
+        end_ms: 11200
+
+  - text: 'We''ll crash a car'
+    start_ms: 11270
+    end_ms: 15550
+
+plain: |
+  [Verse 1]
+  Girls will be girls
+)yaml";
+
+  // Auto-detected transparently via parseLrc()
+  const auto doc = iota::model::parseLrc(yaml, 8.0);
+  CHECK(doc.title == "GIRLS");
+  CHECK(doc.artist == "K/DA; DJ Sona");
+  CHECK(doc.album == "FIRESTARTER");
+  CHECK(doc.offsetMs == doctest::Approx(100.0));
+  REQUIRE(doc.lines.size() == 2);
+
+  // offset_ms=100 shifts 7840ms -> 7.74s, 11200ms -> 11.10s
+  CHECK(doc.lines[0].text == "Girls will be \"girls\", yeah");
+  CHECK(doc.lines[0].startSec == doctest::Approx(7.74));
+  CHECK(doc.lines[0].endSec == doctest::Approx(11.10));
+  REQUIRE(doc.lines[0].words.size() == 3);
+  CHECK(doc.lines[0].words[0].text == "Girls ");
+  CHECK(doc.lines[0].words[0].startSec == doctest::Approx(7.74));
+  CHECK(doc.lines[0].words[0].endSec == doctest::Approx(8.22));
+  CHECK(doc.lines[0].words[1].text == "will ");
+  CHECK(doc.lines[0].words[2].text == "be \"girls\", yeah");
+
+  // Single-quoted '' escape
+  CHECK(doc.lines[1].text == "We'll crash a car");
+  CHECK(doc.lines[1].startSec == doctest::Approx(11.17));
+  CHECK(doc.lines[1].endSec == doctest::Approx(15.45));
+
+  // Instrumental flag yields empty lines cleanly
+  const std::string instYaml =
+      "version: \"1.0\"\n"
+      "metadata:\n"
+      "  title: \"Intro\"\n"
+      "  instrumental: true\n"
+      "lines:\n"
+      "  - text: \"Ignored\"\n"
+      "    start_ms: 1000\n";
+  const auto instDoc = iota::model::parseLrc(instYaml);
+  CHECK(instDoc.title == "Intro");
+  CHECK(instDoc.lines.empty());
+}
