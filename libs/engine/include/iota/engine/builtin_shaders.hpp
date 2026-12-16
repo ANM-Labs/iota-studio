@@ -49,6 +49,55 @@ void main() {
 }
 )glsl";
 
+inline constexpr const char* kLyricsVert = R"glsl(#version 450 core
+layout(location = 0) in vec3 a_pos;
+layout(location = 1) in vec4 a_color;
+layout(location = 2) in vec2 a_uv;
+
+uniform mat4 u_projView;
+
+out vec4 v_color;
+out vec2 v_uv;
+out float v_worldX;
+
+void main() {
+  v_color = a_color;
+  v_uv = a_uv;
+  v_worldX = a_pos.x;
+  gl_Position = u_projView * vec4(a_pos, 1.0);
+}
+)glsl";
+
+inline constexpr const char* kLyricsFrag = R"glsl(#version 450 core
+in vec4 v_color;
+in vec2 v_uv;
+in float v_worldX;
+
+uniform sampler2D u_texture;
+uniform float u_hdrGain;
+uniform float u_sweepEnabled;
+uniform float u_sweepX;
+uniform float u_sweepSoftness;
+uniform vec4 u_fillColor;
+uniform float u_fillHdrGain;
+
+out vec4 fragColor;
+
+void main() {
+  vec4 tex = texture(u_texture, v_uv);
+  vec4 baseC = v_color * tex;
+  if (u_sweepEnabled > 0.5) {
+    float mask = 1.0 - smoothstep(u_sweepX - u_sweepSoftness, u_sweepX + u_sweepSoftness, v_worldX);
+    vec3 baseRgb = baseC.rgb * u_hdrGain;
+    vec3 fillRgb = u_fillColor.rgb * tex.rgb * u_fillHdrGain;
+    float outA = clamp(mix(baseC.a, u_fillColor.a * tex.a, mask), 0.0, 1.0);
+    fragColor = vec4(mix(baseRgb, fillRgb, mask), outA);
+  } else {
+    fragColor = vec4(baseC.rgb * u_hdrGain, clamp(baseC.a, 0.0, 1.0));
+  }
+}
+)glsl";
+
 inline constexpr const char* kBufferFxLightFrag = R"glsl(#version 450 core
 in vec4 v_color;
 in vec2 v_uv;

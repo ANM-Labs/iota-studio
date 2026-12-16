@@ -53,7 +53,8 @@ enum class ElementType {
   Video,
   Shape,
   Null,
-  ParticleForm
+  ParticleForm,
+  Lyrics
 };
 
 ElementType elementTypeFromString(std::string_view name) noexcept;

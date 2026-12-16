@@ -100,6 +100,9 @@ struct LiveFrameContext {
   std::string trackTitle;
   std::string trackArtist;
   std::string trackAlbum;
+  std::string activeLyric;
+  std::string nextLyric;
+  double lyricProgress = 0.0;
   bool isPlaying = false;
   bool isExporting = false;
   size_t maxInstructions = 200'000;

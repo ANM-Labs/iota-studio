@@ -58,6 +58,7 @@ struct InspectorActions {
   bool requestOpenSoundKeysDocs = false;
   std::string assetTargetPropName;
   std::string editShaderTargetProp;
+  std::string applyLyricPresetName;
   const iota::model::LocalAssetMap* availableLocalAssets = nullptr;
   bool showHiddenProperties = false;
   bool preciseNumericInputs = false;

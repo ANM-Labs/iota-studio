@@ -1840,6 +1840,12 @@ bool LiveScriptRuntime::evaluateFrame(std::string_view code, const LiveFrameCont
   lua_setfield(L, -2, "artist");
   lua_pushlstring(L, ctx.trackAlbum.data(), ctx.trackAlbum.size());
   lua_setfield(L, -2, "album");
+  lua_pushlstring(L, ctx.activeLyric.data(), ctx.activeLyric.size());
+  lua_setfield(L, -2, "lyric");
+  lua_pushlstring(L, ctx.nextLyric.data(), ctx.nextLyric.size());
+  lua_setfield(L, -2, "nextLyric");
+  lua_pushnumber(L, static_cast<lua_Number>(ctx.lyricProgress));
+  lua_setfield(L, -2, "lyricProgress");
 
   const int callStatus = lua_pcall(L, 1, 0, 0);
   impl_->state.activeCtx = nullptr;

@@ -140,6 +140,7 @@ ElementType elementTypeFromString(std::string_view name) noexcept {
   if (name == "Shape") return ElementType::Shape;
   if (name == "Null") return ElementType::Null;
   if (name == "ParticleForm") return ElementType::ParticleForm;
+  if (name == "Lyrics") return ElementType::Lyrics;
   return ElementType::Unknown;
 }
 
@@ -166,6 +167,7 @@ std::string_view elementTypeToString(ElementType type) noexcept {
     case ElementType::Shape: return "Shape";
     case ElementType::Null: return "Null";
     case ElementType::ParticleForm: return "ParticleForm";
+    case ElementType::Lyrics: return "Lyrics";
     default: return "None";
   }
 }
@@ -182,6 +184,7 @@ const std::vector<ElementType>& addableElementTypes() noexcept {
       ElementType::Particles,
       ElementType::ParticleForm,
       ElementType::Text,
+      ElementType::Lyrics,
       ElementType::BlurEffect,
       ElementType::RgbSplitEffect,
       ElementType::MotionBlurEffect,
@@ -653,6 +656,82 @@ Element createDefaultElement(ElementType type) {
       el.props.setString("MaskImage", "", kMaskImageChoices, "3_mask");
       el.props.setString("maskMode", "Transparency", kMaskModeChoices, "3_mask");
       el.props.setString("maskSpace", "LocalUV", kMaskSpaceChoices, "3_mask");
+      break;
+    }
+
+    case ElementType::Lyrics: {
+      el.displayName = "Lyrics (.lrc)";
+      addBaseElementProperties(el.props, id, iota::core::BlendMode::PreMulAlpha);
+      el.props.setBool("scaleIsUniform", true, "0_general");
+      el.props.setVec2("position", {0.5f, 0.78f}, -1.0f, 1.0f, "0_general");
+      // 1) Source & Timing
+      el.props.setString("lrcAsset", "", "asset", "1_source");
+      el.props.setString(
+          "lrcInlineText",
+          "[00:00.00]Load a .lrc file or paste synced lyrics here\n"
+          "[00:04.00]Supports standard LRC & <00:04.50>Enhanced <00:05.20>word <00:05.80>karaoke",
+          "etxt", "1_source");
+      el.props.setFloat("syncOffsetMs", 0.0f, -5000.0f, 5000.0f, "1_source");
+      el.props.setFloat("maxLineHoldSec", 8.0f, 1.5f, 20.0f, "1_source");
+      el.props.setBool("showInstrumentalDots", false, "1_source", "b");
+      // 2) Preset & Layout
+      el.props.setString(
+          "lyricPreset", "CinemaFade",
+          "sel CinemaFade AppleMusicFlow KaraokeSweep KineticSlide BlurDissolve Typewriter WordPopBeat GlitchSnap",
+          "2_preset");
+      el.props.setString(
+          "layoutMode", "SingleLine",
+          "sel SingleLine AppleMusicScroll DualLine CinematicSplit",
+          "2_preset");
+      el.props.setInt("visibleLinesBefore", 0, 0, 4, "2_preset");
+      el.props.setInt("visibleLinesAfter", 0, 0, 4, "2_preset");
+      el.props.setFloat("lineGapPx", 44.0f, 12.0f, 140.0f, "2_preset");
+      el.props.setBool("showSecondaryLine", true, "2_preset", "b");
+      // 3) Enter & Exit Motion
+      el.props.setString(
+          "enterStyle", "SlideUp",
+          "sel Fade SlideUp SlideDown SlideLeft SlideRight ScalePop ExpandTracking Typewriter WordPop GlitchSnap",
+          "3_motion");
+      el.props.setString(
+          "exitStyle", "SlideUp",
+          "sel Fade SlideUp SlideDown SlideLeft SlideRight ScaleShrink ExpandTracking GlitchSnap",
+          "3_motion");
+      el.props.setFloat("enterDurationSec", 0.36f, 0.02f, 2.0f, "3_motion");
+      el.props.setFloat("exitDurationSec", 0.30f, 0.02f, 2.0f, "3_motion");
+      el.props.setFloat("motionDistancePx", 16.0f, 0.0f, 200.0f, "3_motion");
+      el.props.setString("motionEasing", "EaseOut", "sel EaseOut EaseInOut Spring Overshoot", "3_motion");
+      // 4) Highlight & Karaoke
+      el.props.setString(
+          "highlightMode", "ColorShift",
+          "sel None ColorShift KaraokeSweep WordPop HdrGlow",
+          "4_highlight");
+      el.props.setColorArgb("activeColor", {245, 248, 255, 255}, "crgba", "4_highlight");
+      el.props.setColorArgb("inactiveColor", {165, 180, 210, 175}, "crgba", "4_highlight");
+      el.props.setColorArgb("karaokeFillColor", {158, 200, 245, 255}, "crgba", "4_highlight");
+      el.props.setColorArgb("secondaryColor", {190, 205, 235, 195}, "crgba", "4_highlight");
+      el.props.setFloat("activeScale", 1.02f, 0.8f, 1.4f, "4_highlight");
+      el.props.setFloat("inactiveOpacity", 0.35f, 0.0f, 1.0f, "4_highlight");
+      el.props.setFloat("activeHdrGain", 1.15f, 0.0f, 8.0f, "4_highlight");
+      el.props.setFloat("beatPulseAmount", 0.04f, 0.0f, 0.4f, "4_highlight");
+      // 5) Typography
+      el.props.setInt("fontSize", 30, 8, 120, "5_typography");
+      el.props.setString("typeFace", "internal_2",
+                         "passet internal_0:2131230884 internal_1:2131230885 internal_2:2131230886 internal_3:2131230887 internal_4 internal_5 internal_8 Segoe_UI Bahnschrift Impact Consolas Georgia",
+                         "5_typography");
+      el.props.setString("fontWeight", "SemiBold", "sel Default Light Regular SemiBold Bold Black", "5_typography");
+      el.props.setBool("fontItalic", false, "5_typography", "b");
+      el.props.setString("textAlign", "Center", "sel Center Left Right", "5_typography");
+      el.props.setBool("wordWrap", false, "5_typography", "b");
+      el.props.setFloat("letterSpacing", 1.8f, -10.0f, 40.0f, "5_typography");
+      el.props.setFloat("lineSpacing", 1.0f, 0.6f, 2.5f, "5_typography");
+      el.props.setFloat("outlineWidth", 0.0f, 0.0f, 12.0f, "5_typography");
+      el.props.setColorArgb("outlineColor", {0, 0, 0, 255}, "crgba", "5_typography");
+      el.props.setVec2("shadowOffset", {0.0f, 2.0f}, -40.0f, 40.0f, "5_typography");
+      el.props.setColorArgb("shadowColor", {0, 0, 0, 190}, "crgba", "5_typography");
+      el.props.setString("typewriterCursor", "None", "sel None Bar Underscore Block", "5_typography");
+      el.props.setString("MaskImage", "", kMaskImageChoices, "6_mask");
+      el.props.setString("maskMode", "Transparency", kMaskModeChoices, "6_mask");
+      el.props.setString("maskSpace", "LocalUV", kMaskSpaceChoices, "6_mask");
       break;
     }
 
@@ -1521,6 +1600,9 @@ bool assignAssetToElement(Element& el, std::string_view uri, bool asMask) {
         setUriPropertyPreservingMeta(el.props, "sourceMapImage", uri, "img internalres:placeholderart5", "6_sourceMap");
         el.props.setBool("sourceMapEnabled", true, "6_sourceMap", "b");
       }
+      return true;
+    case ElementType::Lyrics:
+      setUriPropertyPreservingMeta(el.props, "lrcAsset", uri, "asset", "1_source");
       return true;
     case ElementType::RgbSplitEffect:
       setUriPropertyPreservingMeta(el.props, "targetImage", uri, "img composition:1", "1_appearance");
