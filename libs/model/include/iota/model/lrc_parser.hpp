@@ -51,10 +51,15 @@ struct LrcDocument {
   [[nodiscard]] bool empty() const noexcept { return lines.empty(); }
 };
 
-/// Parses standard `.lrc` and Enhanced `.lrc` (ELRC `<mm:ss.xx>` word tags) UTF-8 text.
+/// Parses standard `.lrc`, Enhanced `.lrc` (ELRC `<mm:ss.xx>` word tags), and Lyricsfile YAML
+/// (`.lyricsfile.yaml` v1.0) UTF-8 text automatically.
 /// Handles UTF-8 BOM, CRLF/LF, repeated multi-timestamps (`[00:12.00][01:05.00]`),
-/// `[offset:]` metadata, dual-line translations (identical timestamps), and instrumental gap clamping.
+/// `[offset:]` / `offset_ms` metadata, dual-line translations (identical timestamps), and
+/// instrumental gap clamping.
 [[nodiscard]] LrcDocument parseLrc(std::string_view input, double maxLineHoldSec = 8.0);
+
+/// Parses a Lyricsfile YAML (`.lyricsfile.yaml` v1.0) document explicitly.
+[[nodiscard]] LrcDocument parseLyricsFileYaml(std::string_view input, double maxLineHoldSec = 8.0);
 
 /// Returns the index of the active lyric line at `timeSec` (`startSec <= timeSec < endSec`),
 /// or `-1` if `timeSec` is before the first line or inside an instrumental gap.

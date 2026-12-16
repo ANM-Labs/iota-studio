@@ -796,8 +796,8 @@ constexpr PropertyDoc kSharedPropertyDocs[] = {
     {"typewriterReveal", "Typewriter Reveal", "Fraction (0.0..1.0) of UTF-8 characters revealed from the start of the resolved text.", "Keyframe from 0.0 to 1.0 for true character-by-character typing on static text or live tokens like {Title}.", "0..1"},
     {"typewriterCursor", "Typewriter Cursor", "Optional blinking cursor glyph appended while Typewriter Reveal is below 1.0 (None, Bar '|', Underscore '_', Block).", "Pair with keyframed Typewriter Reveal for clean terminal or cinema title typing.", ""},
 
-    // Lyrics (.lrc / Enhanced LRC)
-    {"lrcAsset", "Lyrics File (.lrc)", "Embedded local: .lrc asset URI or external path to a synced .lrc / Enhanced .lrc file.", "Import a .lrc file via the Inspector button or drag it from the Asset Browser.", "URI"},
+    // Lyrics (.lrc / Enhanced LRC / .lyricsfile.yaml)
+    {"lrcAsset", "Lyrics File (.lrc / .yaml)", "Embedded local: asset URI or external path to a synced .lrc, Enhanced .lrc, or .lyricsfile.yaml file.", "Import via the Inspector button or drag it from the Asset Browser.", "URI"},
     {"lrcInlineText", "Inline LRC Text", "Editable timestamped .lrc text used when no external Lyrics File is set (or for quick inline edits).", "Supports standard [mm:ss.xx] lines, repeated timestamps, dual-line translations, and <mm:ss.xx> ELRC word tags.", "LRC"},
     {"syncOffsetMs", "Sync Offset", "Global timing nudge in milliseconds applied on top of any [offset:] tag in the .lrc file.", "Positive values show lyrics earlier; negative values delay them.", "ms"},
     {"maxLineHoldSec", "Max Line Hold", "Maximum duration a single lyric line stays visible before fading out during an instrumental gap.", "Prevents the last sung line from lingering indefinitely over long instrumentals.", "s"},

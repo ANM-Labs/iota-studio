@@ -1324,7 +1324,7 @@ void renderPropertyEntry(iota::model::ElementType ownerType,
         }
         markDeactivated("Edit");
         if (ownerType == iota::model::ElementType::Lyrics && key == "lrcAsset") {
-          if (ImGui::SmallButton("Import .lrc...")) {
+          if (ImGui::SmallButton("Import Lyrics...")) {
             actions.requestLocalAssetImport = true;
             actions.assetTargetPropName = key;
           }
