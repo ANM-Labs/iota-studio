@@ -300,6 +300,7 @@ void renderAssetBrowserPanel(iota::model::Project& project,
        selectedEl->type == iota::model::ElementType::Video ||
        selectedEl->type == iota::model::ElementType::Particles ||
        selectedEl->type == iota::model::ElementType::ParticleForm ||
+       selectedEl->type == iota::model::ElementType::Lyrics ||
        selectedEl->type == iota::model::ElementType::RgbSplitEffect ||
        selectedEl->type == iota::model::ElementType::MotionBlurEffect ||
        selectedEl->type == iota::model::ElementType::MirrorEffect ||
@@ -312,6 +313,7 @@ void renderAssetBrowserPanel(iota::model::Project& project,
        selectedEl->type == iota::model::ElementType::Shape ||
        selectedEl->type == iota::model::ElementType::Bars ||
        selectedEl->type == iota::model::ElementType::Text ||
+       selectedEl->type == iota::model::ElementType::Lyrics ||
        selectedEl->type == iota::model::ElementType::CustomShader ||
        selectedEl->type == iota::model::ElementType::BlurEffect);
 

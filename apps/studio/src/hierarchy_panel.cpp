@@ -79,7 +79,7 @@ bool drawCategorizedAddElementMenu(iota::model::ElementType& outSelected) {
        {iota::model::ElementType::Image, iota::model::ElementType::Video,
         iota::model::ElementType::Shape, iota::model::ElementType::Bars,
         iota::model::ElementType::Particles, iota::model::ElementType::ParticleForm,
-        iota::model::ElementType::Text}},
+        iota::model::ElementType::Text, iota::model::ElementType::Lyrics}},
       {"Effects & Shaders",
        {iota::model::ElementType::BlurEffect, iota::model::ElementType::RgbSplitEffect,
         iota::model::ElementType::MotionBlurEffect, iota::model::ElementType::ShakeEffect,

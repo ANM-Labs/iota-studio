@@ -17,6 +17,7 @@
 
 #include "asset_browser_panel.hpp"
 #include "iota/core/types.hpp"
+#include "iota/model/lrc_parser.hpp"
 #include "iota/model/measured_var.hpp"
 #include "iota/model/property_docs.hpp"
 
@@ -1322,6 +1323,12 @@ void renderPropertyEntry(iota::model::ElementType ownerType,
           actions.modified = true;
         }
         markDeactivated("Edit");
+        if (ownerType == iota::model::ElementType::Lyrics && key == "lrcAsset") {
+          if (ImGui::SmallButton("Import .lrc...")) {
+            actions.requestLocalAssetImport = true;
+            actions.assetTargetPropName = key;
+          }
+        }
       } else {
         auto formatChoiceDisplay = [&](const std::string& val) -> std::string {
           if (key == "mirrorMode") {
@@ -1347,6 +1354,9 @@ void renderPropertyEntry(iota::model::ElementType ownerType,
               actions.modified = true;
               actions.undoSnapshotNeeded = true;
               actions.editLabel = "Select " + iota::model::formatPropertyDisplayName(ownerType, key);
+              if (ownerType == iota::model::ElementType::Lyrics && key == "lyricPreset") {
+                actions.applyLyricPresetName = label;
+              }
             }
             if (key == "measureWhat" && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
               drawMVarModeTooltip(label);
@@ -1628,6 +1638,10 @@ void renderPropertyBagInspector(iota::model::PropertyBag& bag,
         ImGui::EndTable();
       }
     }
+  }
+
+  if (!actions.applyLyricPresetName.empty() && ownerType == iota::model::ElementType::Lyrics) {
+    iota::model::applyLyricPreset(bag, actions.applyLyricPresetName);
   }
 
   auto& confirmSt = getClearConfirmState();

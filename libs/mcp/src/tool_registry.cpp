@@ -25,6 +25,7 @@
 #include "iota/model/hierarchy_ops.hpp"
 #include "iota/model/keyframes.hpp"
 #include "iota/model/measured_var.hpp"
+#include "iota/model/lrc_parser.hpp"
 #include "iota/model/property_docs.hpp"
 #include "iota/preset_io/project_manager.hpp"
 
@@ -1512,7 +1513,7 @@ nlohmann::json listMcpToolDefinitions() {
 
   tools.push_back(makeToolDef(
       "layer_add",
-      "Add a layer/effect (AudioProvider, SoundKeys, Bars, Particles, ParticleForm, Image, Video, Shape, Text, StatText, BlurEffect, RgbSplitEffect, MotionBlurEffect, ShakeEffect, TwitchEffect, MirrorEffect, AppLogo, CustomShader).",
+      "Add a layer/effect (AudioProvider, SoundKeys, Bars, Particles, ParticleForm, Image, Video, Shape, Text, Lyrics, StatText, BlurEffect, RgbSplitEffect, MotionBlurEffect, ShakeEffect, TwitchEffect, MirrorEffect, AppLogo, CustomShader).",
       {{"element_type", {{"type", "string"}}},
        {"composition_index", {{"type", "integer"}}},
        {"insert_index", {{"type", "integer"}}},
@@ -2577,6 +2578,12 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
       if (!el) return makeToolErr(err);
       ownerType = el->type;
       bag = &el->props;
+    }
+
+    if (ownerType == iota::model::ElementType::Lyrics &&
+        args["properties"].contains("lyricPreset") &&
+        args["properties"]["lyricPreset"].is_string()) {
+      iota::model::applyLyricPreset(*bag, args["properties"]["lyricPreset"].get<std::string>());
     }
 
     // Apply parent variant switches (and shader sources on CustomShader) before child/param keys

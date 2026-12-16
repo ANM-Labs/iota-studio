@@ -1247,14 +1247,23 @@ void EditorApp::drawInspectorPanel() {
     renderPropertyBagInspector(el.props, el.type, actions);
 
     if (actions.requestLocalAssetImport && !actions.assetTargetPropName.empty() && window_) {
-      static constexpr platform::FileDialogFilter kFilters[] = {
+      static constexpr platform::FileDialogFilter kImageFilters[] = {
           {"Images (*.png;*.jpg;*.jpeg;*.bmp)", "png;jpg;jpeg;bmp"},
+          {"All Files (*.*)", "*"},
+      };
+      static constexpr platform::FileDialogFilter kLrcFilters[] = {
+          {"Lyrics (*.lrc;*.txt)", "lrc;txt"},
           {"All Files (*.*)", "*"},
       };
       const int compIdx = selectedCompIdx_;
       const int elemIdx = selectedElemIdx_;
       const std::string propName = actions.assetTargetPropName;
-      platform::requestOpenFile(window_, "Import Image Asset into Preset", kFilters,
+      const bool isLrc = (propName == "lrcAsset");
+      const char* dialogTitle = isLrc ? "Import Lyrics (.lrc) into Project" : "Import Image Asset into Preset";
+      const std::span<const platform::FileDialogFilter> filterSpan =
+          isLrc ? std::span<const platform::FileDialogFilter>(kLrcFilters)
+                : std::span<const platform::FileDialogFilter>(kImageFilters);
+      platform::requestOpenFile(window_, dialogTitle, filterSpan,
           [this, compIdx, elemIdx, propName](std::filesystem::path chosen) {
             if (compIdx < 0 || compIdx >= static_cast<int>(project_.compositions.size())) return;
             auto& elems = project_.compositions[static_cast<size_t>(compIdx)].elements;

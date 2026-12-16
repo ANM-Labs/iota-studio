@@ -28,6 +28,7 @@
 #include "iota/engine/shake_eval.hpp"
 #include "iota/engine/twitch_eval.hpp"
 #include "iota/engine/video_decoder.hpp"
+#include "iota/model/lrc_parser.hpp"
 #include "iota/script/lua_engine.hpp"
 
 #ifdef _MSC_VER
@@ -976,6 +977,7 @@ struct SceneRenderer::Impl {
 
   // Built-in shader programs
   iota::rhi::ShaderHandle shBuffer{};
+  iota::rhi::ShaderHandle shLyrics{};
   iota::rhi::ShaderHandle shFxLight{};
   iota::rhi::ShaderHandle shKawaseDown{};
   iota::rhi::ShaderHandle shKawaseUp{};
@@ -1036,6 +1038,12 @@ struct SceneRenderer::Impl {
   std::unordered_map<std::string, iota::rhi::TextureHandle> internalTexCache;
   std::unordered_map<std::string, iota::rhi::TextureHandle> localTexCache;
   std::unordered_set<std::string> missingDiskPaths;
+  struct CachedLrc {
+    uint64_t contentHash = 0;
+    float maxHoldSec = 8.0f;
+    iota::model::LrcDocument doc;
+  };
+  std::unordered_map<std::string, CachedLrc> lrcCache;
 
   FontAtlasCache fontCache;
   iota::dsp::MVarEvaluator mvarEval;
@@ -1182,6 +1190,8 @@ struct SceneRenderer::Impl {
   bool createBuiltinShaders(std::string* outError) {
     shBuffer = device->createShader(shaders::kBufferVert, shaders::kBufferFrag, outError);
     if (!shBuffer) return false;
+    shLyrics = device->createShader(shaders::kLyricsVert, shaders::kLyricsFrag, outError);
+    if (!shLyrics) return false;
     shFxLight = device->createShader(shaders::kBufferVert, shaders::kBufferFxLightFrag, outError);
     if (!shFxLight) return false;
     shKawaseDown = device->createShader(shaders::kBlurFullscreenVert, shaders::kKawaseDownFrag, outError);
@@ -1229,7 +1239,7 @@ struct SceneRenderer::Impl {
     shCubemapEquirect = device->createShader(shaders::kBlurFullscreenVert, shaders::kCubemapEquirectPreviewFrag, outError);
     if (!shCubemapEquirect) return false;
 
-    for (auto sh : {shBuffer, shFxLight, shRgbSplit, shMotionBlur, shParticle, shParticleInstanced, shParticleForm, shBarsGpu, shShake, shTwitch, shVideoYuv, shShapeSdf}) {
+    for (auto sh : {shBuffer, shLyrics, shFxLight, shRgbSplit, shMotionBlur, shParticle, shParticleInstanced, shParticleForm, shBarsGpu, shShake, shTwitch, shVideoYuv, shShapeSdf}) {
       device->setUniformFloat(sh, "u_hdrGain", 1.0f);
     }
     return true;
@@ -3570,6 +3580,389 @@ struct SceneRenderer::Impl {
     }
   }
 
+  static uint64_t hashStringFnv1a(std::string_view s) noexcept {
+    uint64_t h = 14695981039346656037ull;
+    for (unsigned char c : s) {
+      h ^= static_cast<uint64_t>(c);
+      h *= 1099511628211ull;
+    }
+    return h;
+  }
+
+  static float evalLyricEase(float t, std::string_view easing) noexcept {
+    t = std::clamp(t, 0.0f, 1.0f);
+    if (easing == "EaseInOut") {
+      return t * t * (3.0f - 2.0f * t);
+    }
+    if (easing == "Spring") {
+      if (t >= 0.999f) return 1.0f;
+      return 1.0f - std::exp(-6.2f * t) * std::cos(5.4f * t);
+    }
+    if (easing == "Overshoot") {
+      constexpr float c1 = 1.70158f;
+      constexpr float c3 = c1 + 1.0f;
+      const float u = t - 1.0f;
+      return 1.0f + c3 * u * u * u + c1 * u * u;
+    }
+    // EaseOut cubic
+    const float inv = 1.0f - t;
+    return 1.0f - inv * inv * inv;
+  }
+
+  static std::string sliceUtf8Codepoints(std::string_view sv, float frac) {
+    frac = std::clamp(frac, 0.0f, 1.0f);
+    if (frac >= 0.9999f) return std::string(sv);
+    size_t totalCp = 0;
+    for (unsigned char ch : sv) {
+      if ((ch & 0xC0u) != 0x80u) ++totalCp;
+    }
+    const size_t keepCp = static_cast<size_t>(std::floor(frac * static_cast<float>(totalCp) + 1e-4f));
+    size_t byteEnd = 0;
+    size_t seenCp = 0;
+    while (byteEnd < sv.size()) {
+      if ((static_cast<unsigned char>(sv[byteEnd]) & 0xC0u) != 0x80u) {
+        if (seenCp == keepCp) break;
+        ++seenCp;
+      }
+      ++byteEnd;
+    }
+    return std::string(sv.substr(0, byteEnd));
+  }
+
+  const iota::model::LrcDocument& resolveLrcDocument(const iota::model::Project& project,
+                                                     const iota::model::PropertyBag& p) {
+    const std::string assetUri = getStringCI(p, "lrcAsset", "");
+    const std::string inlineText = getStringCI(p, "lrcInlineText", "");
+    const float maxHold = std::clamp(getFloatCI(p, "maxLineHoldSec", 8.0f), 1.5f, 20.0f);
+
+    std::string rawText;
+    std::string cacheKey;
+    if (!assetUri.empty()) {
+      cacheKey = assetUri;
+      if (assetUri.rfind("local:", 0) == 0) {
+        const std::string assetName = assetUri.substr(6);
+        if (const auto it = project.localAssets.find(assetName); it != project.localAssets.end()) {
+          rawText.assign(reinterpret_cast<const char*>(it->second.data()), it->second.size());
+        }
+      } else {
+        std::ifstream f(iota::core::pathFromUtf8(assetUri), std::ios::binary);
+        if (f) {
+          rawText.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+        }
+      }
+    }
+    if (rawText.empty()) {
+      cacheKey = "__inline__:" + std::to_string(hashStringFnv1a(inlineText));
+      rawText = inlineText;
+    }
+
+    const uint64_t h = hashStringFnv1a(rawText);
+    auto& entry = lrcCache[cacheKey];
+    if (entry.contentHash != h || std::abs(entry.maxHoldSec - maxHold) > 1e-3f) {
+      entry.contentHash = h;
+      entry.maxHoldSec = maxHold;
+      entry.doc = iota::model::parseLrc(rawText, static_cast<double>(maxHold));
+    }
+    return entry.doc;
+  }
+
+  void renderLyricsElement(const iota::model::Project& project,
+                           int compIdx,
+                           int elemIdx,
+                           const iota::model::Element& el,
+                           const iota::audio::AudioEngine& audio,
+                           const FrameTiming& timing,
+                           const iota::dsp::MVarEvalContext& mctx,
+                           float layerFade,
+                           RenderFrameStats* stats) {
+    const auto& p = el.props;
+    const auto& doc = resolveLrcDocument(project, p);
+    if (doc.empty()) return;
+
+    const LayoutSpec layout = extractLayoutSpec(project, compIdx, elemIdx, el, mvarEval, mctx);
+    const iota::core::RectF baseRect = computeElementRect(layout, width, height);
+    const float angleRad = computeTotalRotationRadians(layout);
+    const float resScale = static_cast<float>(std::min(width, height)) / 720.0f;
+
+    const double baseTimeSec = timing.isExporting ? mctx.trackPositionSec : audio.currentTimeSeconds();
+    const double syncOffsetSec = static_cast<double>(getFloatCI(p, "syncOffsetMs", 0.0f)) * 0.001;
+    const double lyricTime = std::max(0.0, baseTimeSec + syncOffsetSec);
+
+    const std::string layoutMode = getStringCI(p, "layoutMode", "SingleLine");
+    const int visibleBefore = std::clamp(getIntCI(p, "visibleLinesBefore", 0), 0, 4);
+    const int visibleAfter = std::clamp(getIntCI(p, "visibleLinesAfter", 0), 0, 4);
+    const float lineGapPx = getFloatCI(p, "lineGapPx", 44.0f) * resScale;
+    const bool showSecondary = getBoolCI(p, "showSecondaryLine", true);
+    const bool showInstDots = getBoolCI(p, "showInstrumentalDots", false);
+
+    const std::string enterStyle = getStringCI(p, "enterStyle", "SlideUp");
+    const std::string exitStyle = getStringCI(p, "exitStyle", "SlideUp");
+    const float enterDur = std::max(0.02f, getFloatCI(p, "enterDurationSec", 0.36f));
+    const float exitDur = std::max(0.02f, getFloatCI(p, "exitDurationSec", 0.30f));
+    const float motionDistPx = getFloatCI(p, "motionDistancePx", 16.0f) * resScale;
+    const std::string easing = getStringCI(p, "motionEasing", "EaseOut");
+
+    const std::string highlightMode = getStringCI(p, "highlightMode", "ColorShift");
+    const auto activeColBase = getColorArgbCI(p, "activeColor", {245, 248, 255, 255});
+    const auto inactiveColBase = getColorArgbCI(p, "inactiveColor", {165, 180, 210, 175});
+    const auto karaokeFillBase = getColorArgbCI(p, "karaokeFillColor", {158, 200, 245, 255});
+    const auto secondaryColBase = getColorArgbCI(p, "secondaryColor", {190, 205, 235, 195});
+    const float activeScale = std::clamp(getFloatCI(p, "activeScale", 1.02f), 0.8f, 1.4f);
+    const float inactiveOp = std::clamp(getFloatCI(p, "inactiveOpacity", 0.35f), 0.0f, 1.0f);
+    const float activeHdrGain = std::max(0.0f, getFloatCI(p, "activeHdrGain", 1.15f));
+    const float beatPulse = std::clamp(getFloatCI(p, "beatPulseAmount", 0.04f), 0.0f, 0.4f);
+
+    const float baseFontSizePx = std::max(10.0f, static_cast<float>(getIntCI(p, "fontSize", 30)) * resScale);
+    const std::string face = getStringCI(p, "typeFace", "internal_2");
+    const std::string cursorMode = getStringCI(p, "typewriterCursor", "None");
+
+    TextStyle baseStyle;
+    baseStyle.weight = fontWeightFromString(getStringCI(p, "fontWeight", "SemiBold"));
+    baseStyle.italic = getBoolCI(p, "fontItalic", false);
+    baseStyle.alignment = textAlignmentFromString(getStringCI(p, "textAlign", "Center"));
+    baseStyle.wordWrap = getBoolCI(p, "wordWrap", false);
+    baseStyle.letterSpacingPx = getFloatCI(p, "letterSpacing", 1.8f) * resScale;
+    baseStyle.lineSpacing = std::clamp(getFloatCI(p, "lineSpacing", 1.0f), 0.5f, 3.0f);
+    baseStyle.outlineWidthPx = std::max(0.0f, getFloatCI(p, "outlineWidth", 0.0f)) * resScale;
+    baseStyle.outlineColor = getColorArgbCI(p, "outlineColor", {0, 0, 0, 255});
+    const auto shOff = p.getVec2("shadowOffset", {0.0f, 2.0f});
+    baseStyle.shadowOffsetPx = {shOff.x * resScale, shOff.y * resScale};
+    baseStyle.shadowColor = getColorArgbCI(p, "shadowColor", {0, 0, 0, 190});
+    baseStyle.localAssets = &project.localAssets;
+
+    auto blend = iota::core::blendModeFromString(getStringCI(p, "blendMode", "PreMulAlpha"));
+    if (layerFade < 0.999f && blend == iota::core::BlendMode::Opaque) {
+      blend = iota::core::BlendMode::Alpha;
+    }
+
+    auto drawLyricString = [&](std::string_view str,
+                               float fontPx,
+                               float offsetX,
+                               float offsetY,
+                               float extraTrackingPx,
+                               iota::core::ColorRgba fillCol,
+                               float alphaMul,
+                               float hdrGain,
+                               bool useKaraokeSweep,
+                               float sweepProgress) {
+      if (str.empty() || alphaMul <= 0.002f) return;
+      const float clampedAlpha = std::clamp(alphaMul * layerFade, 0.0f, 1.0f);
+      auto scaleA = [clampedAlpha](uint8_t a) noexcept -> uint8_t {
+        return static_cast<uint8_t>(std::clamp(std::lround(static_cast<float>(a) * clampedAlpha), 0l, 255l));
+      };
+
+      fillCol.a = scaleA(fillCol.a);
+      TextStyle st = baseStyle;
+      st.letterSpacingPx = baseStyle.letterSpacingPx + extraTrackingPx;
+      st.outlineColor.a = scaleA(baseStyle.outlineColor.a);
+      st.shadowColor.a = scaleA(baseStyle.shadowColor.a);
+
+      iota::core::RectF lineRect = baseRect;
+      lineRect.left += offsetX;
+      lineRect.right += offsetX;
+      lineRect.top += offsetY;
+      lineRect.bottom += offsetY;
+
+      scratchVerts.clear();
+      scratchIndices.clear();
+      const auto tex = fontCache.buildTextQuads(face, str, fontPx, lineRect, fillCol, st, scratchVerts, scratchIndices);
+      if (!tex || scratchVerticesEmpty()) return;
+
+      float minX = 1e9f, maxX = -1e9f;
+      if (useKaraokeSweep) {
+        for (const auto& v : scratchVerts) {
+          minX = std::min(minX, v.x);
+          maxX = std::max(maxX, v.x);
+        }
+      }
+
+      const glm::mat4 projView = makeRotatedOrthoProjView(
+          width, height, baseRect.centerX(), baseRect.centerY(), angleRad);
+      device->setBlendMode(blend);
+      device->useShader(shLyrics);
+      device->setUniformMat4(shLyrics, "u_projView", projView);
+      device->bindTexture(0, tex);
+      device->setUniformInt(shLyrics, "u_texture", 0);
+      device->setUniformFloat(shLyrics, "u_hdrGain", hdrGain);
+      if (useKaraokeSweep && maxX > minX + 1.0f) {
+        const float sweepX = minX + (maxX - minX) * std::clamp(sweepProgress, 0.0f, 1.0f);
+        const float sweepSoft = std::max(4.0f, fontPx * 0.32f);
+        device->setUniformFloat(shLyrics, "u_sweepEnabled", 1.0f);
+        device->setUniformFloat(shLyrics, "u_sweepX", sweepX);
+        device->setUniformFloat(shLyrics, "u_sweepSoftness", sweepSoft);
+        device->setUniformVec4(
+            shLyrics, "u_fillColor",
+            static_cast<float>(karaokeFillBase.r) / 255.0f,
+            static_cast<float>(karaokeFillBase.g) / 255.0f,
+            static_cast<float>(karaokeFillBase.b) / 255.0f,
+            (static_cast<float>(karaokeFillBase.a) / 255.0f) * clampedAlpha);
+        device->setUniformFloat(shLyrics, "u_fillHdrGain", activeHdrGain);
+      } else {
+        device->setUniformFloat(shLyrics, "u_sweepEnabled", 0.0f);
+      }
+      device->drawIndexed(iota::rhi::PrimitiveTopology::Triangles, scratchVerts, scratchIndices);
+      if (stats) stats->drawCalls += 1;
+    };
+
+    const int activeIdx = iota::model::findActiveLyricLineIndex(doc, lyricTime);
+    const int latestIdx = iota::model::findLatestLyricLineIndex(doc, lyricTime);
+    const float beatLift = 1.0f + std::clamp(mctx.beat, 0.0f, 1.2f) * beatPulse;
+
+    // Instrumental gap indicator when no line is active
+    if (activeIdx < 0 && showInstDots) {
+      const float pulse = 0.35f + 0.45f * (0.5f + 0.5f * std::sin(static_cast<float>(lyricTime) * 3.2f));
+      drawLyricString("\xE2\x80\xA2   \xE2\x80\xA2   \xE2\x80\xA2",
+                      baseFontSizePx * 0.75f, 0.0f, 0.0f, 0.0f,
+                      inactiveColBase, pulse, 1.0f, false, 0.0f);
+    }
+
+    auto renderSingleCue = [&](int idx, float slotOffsetY, bool isActive, float baseOpacity) {
+      if (idx < 0 || idx >= static_cast<int>(doc.lines.size())) return;
+      const auto& line = doc.lines[static_cast<size_t>(idx)];
+
+      float enterRaw = 1.0f;
+      float exitRaw = 0.0f;
+      if (isActive) {
+        enterRaw = std::clamp(static_cast<float>((lyricTime - line.startSec) / enterDur), 0.0f, 1.0f);
+        const double timeLeft = line.endSec - lyricTime;
+        if (timeLeft < static_cast<double>(exitDur)) {
+          exitRaw = std::clamp(1.0f - static_cast<float>(timeLeft / exitDur), 0.0f, 1.0f);
+        }
+      }
+
+      const float enterE = evalLyricEase(enterRaw, easing);
+      const float exitE = evalLyricEase(exitRaw, easing);
+
+      float offX = 0.0f;
+      float offY = slotOffsetY;
+      float scaleMul = isActive ? (activeScale * beatLift) : 1.0f;
+      float extraTrack = 0.0f;
+      float alphaMul = baseOpacity;
+      std::string displayStr = line.text;
+
+      if (layoutMode == "CinematicSplit") {
+        offX += ((idx % 2) == 0 ? -1.0f : 1.0f) * (motionDistPx * 1.4f);
+      }
+
+      if (isActive) {
+        const float enterInv = 1.0f - enterE;
+        alphaMul *= std::clamp(enterRaw * 1.35f, 0.0f, 1.0f) * (1.0f - exitE);
+
+        if (enterStyle == "SlideUp") {
+          offY += motionDistPx * enterInv;
+        } else if (enterStyle == "SlideDown") {
+          offY -= motionDistPx * enterInv;
+        } else if (enterStyle == "SlideLeft") {
+          offX += motionDistPx * enterInv;
+        } else if (enterStyle == "SlideRight") {
+          offX -= motionDistPx * enterInv;
+        } else if (enterStyle == "ScalePop" || enterStyle == "WordPop") {
+          scaleMul *= (0.78f + 0.22f * enterE);
+        } else if (enterStyle == "ExpandTracking") {
+          extraTrack += motionDistPx * 0.45f * enterInv;
+          scaleMul *= (0.94f + 0.06f * enterE);
+        } else if (enterStyle == "Typewriter") {
+          displayStr = sliceUtf8Codepoints(line.text, enterRaw);
+          if (enterRaw > 0.001f && enterRaw < 0.999f) {
+            const bool blinkOn = std::fmod(lyricTime, 0.52) < 0.34;
+            if (blinkOn) {
+              if (cursorMode == "Bar") displayStr.push_back('|');
+              else if (cursorMode == "Underscore") displayStr.push_back('_');
+              else if (cursorMode == "Block") displayStr.append("\xE2\x96\x8C");
+            }
+          }
+        } else if (enterStyle == "GlitchSnap" && enterRaw < 0.99f) {
+          const float j = std::sin(static_cast<float>(lyricTime) * 145.0f) * motionDistPx * 0.6f * enterInv;
+          offX += j;
+        }
+
+        if (exitRaw > 0.001f) {
+          if (exitStyle == "SlideUp") {
+            offY -= motionDistPx * 0.75f * exitE;
+          } else if (exitStyle == "SlideDown") {
+            offY += motionDistPx * 0.75f * exitE;
+          } else if (exitStyle == "SlideLeft") {
+            offX -= motionDistPx * exitE;
+          } else if (exitStyle == "SlideRight") {
+            offX += motionDistPx * exitE;
+          } else if (exitStyle == "ScaleShrink") {
+            scaleMul *= (1.0f - 0.18f * exitE);
+          } else if (exitStyle == "ExpandTracking") {
+            extraTrack += motionDistPx * 0.50f * exitE;
+          } else if (exitStyle == "GlitchSnap") {
+            offX += std::cos(static_cast<float>(lyricTime) * 165.0f) * motionDistPx * 0.65f * exitE;
+          }
+        }
+      }
+
+      const double lineProg = isActive ? iota::model::evaluateLyricLineProgress(line, lyricTime) : 0.0;
+
+      // WordPop beat accent on active word transitions
+      if (isActive && highlightMode == "WordPop" && !line.words.empty()) {
+        for (const auto& w : line.words) {
+          if (lyricTime >= w.startSec && lyricTime < w.endSec) {
+            const float wt = std::clamp(static_cast<float>((lyricTime - w.startSec) / 0.16), 0.0f, 1.0f);
+            scaleMul *= (1.0f + 0.07f * std::sin(wt * 3.14159265f));
+            break;
+          }
+        }
+      }
+
+      const bool useSweep = isActive && (highlightMode == "KaraokeSweep");
+      const iota::core::ColorRgba col =
+          useSweep ? inactiveColBase : (isActive ? activeColBase : inactiveColBase);
+      const float hdr = (isActive && (highlightMode == "HdrGlow" || highlightMode == "WordPop"))
+                            ? activeHdrGain
+                            : 1.0f;
+
+      const float finalFontPx = std::max(8.0f, baseFontSizePx * scaleMul);
+      drawLyricString(displayStr, finalFontPx, offX, offY, extraTrack,
+                      col, alphaMul, hdr, useSweep, static_cast<float>(lineProg));
+
+      if (showSecondary && !line.secondaryText.empty()) {
+        const float subOffsetY = offY + finalFontPx * 0.92f;
+        drawLyricString(line.secondaryText, std::max(8.0f, finalFontPx * 0.66f),
+                        offX, subOffsetY, extraTrack * 0.5f,
+                        secondaryColBase, alphaMul * 0.85f, 1.0f, false, 0.0f);
+      }
+    };
+
+    if (layoutMode == "AppleMusicScroll") {
+      const int anchorIdx = (activeIdx >= 0) ? activeIdx : latestIdx;
+      if (anchorIdx < 0) return;
+
+      // Smooth spring scroll from previous line slot into current anchor slot
+      float scrollShift = 0.0f;
+      if (anchorIdx > 0) {
+        const double sinceStart = lyricTime - doc.lines[static_cast<size_t>(anchorIdx)].startSec;
+        const float scrollT = std::clamp(static_cast<float>(sinceStart / std::max(enterDur, 0.25f)), 0.0f, 1.0f);
+        scrollShift = (1.0f - evalLyricEase(scrollT, easing)) * lineGapPx;
+      }
+
+      const int firstIdx = std::max(0, anchorIdx - visibleBefore);
+      const int lastIdx = std::min(static_cast<int>(doc.lines.size()) - 1, anchorIdx + visibleAfter);
+      for (int i = firstIdx; i <= lastIdx; ++i) {
+        const int rel = i - anchorIdx;
+        const float slotY = static_cast<float>(rel) * lineGapPx + scrollShift;
+        const bool isAct = (i == activeIdx);
+        const float distFade = isAct ? 1.0f : (inactiveOp / (1.0f + 0.35f * std::max(0, std::abs(rel) - 1)));
+        renderSingleCue(i, slotY, isAct, distFade);
+      }
+    } else if (layoutMode == "DualLine") {
+      if (activeIdx >= 0) {
+        renderSingleCue(activeIdx, 0.0f, true, 1.0f);
+        if (activeIdx + 1 < static_cast<int>(doc.lines.size())) {
+          renderSingleCue(activeIdx + 1, lineGapPx, false, inactiveOp);
+        }
+      }
+    } else {
+      // SingleLine or CinematicSplit
+      if (activeIdx >= 0) {
+        renderSingleCue(activeIdx, 0.0f, true, 1.0f);
+      }
+    }
+  }
+
   void renderBlurEffect(const iota::model::Project& project,
                         int compIdx,
                         int elemIdx,
@@ -5737,6 +6130,35 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
     liveCtx.trackTitle = audio.currentTitle();
     liveCtx.trackArtist = audio.currentArtist();
     liveCtx.trackAlbum = audio.currentAlbum();
+    // Populate ctx.lyric / ctx.nextLyric / ctx.lyricProgress from the first visible Lyrics layer
+    for (const auto& comp : project.compositions) {
+      bool foundLyric = false;
+      for (const auto& el : comp.elements) {
+        if (el.type != iota::model::ElementType::Lyrics) continue;
+        if (!el.props.getBool("visible", true)) continue;
+        const auto& ldoc = impl_->resolveLrcDocument(project, el.props);
+        if (ldoc.empty()) continue;
+        const double lTime =
+            std::max(0.0, queryTime + static_cast<double>(getFloatCI(el.props, "syncOffsetMs", 0.0f)) * 0.001);
+        const int aIdx = iota::model::findActiveLyricLineIndex(ldoc, lTime);
+        if (aIdx >= 0) {
+          liveCtx.activeLyric = ldoc.lines[static_cast<size_t>(aIdx)].text;
+          liveCtx.lyricProgress =
+              iota::model::evaluateLyricLineProgress(ldoc.lines[static_cast<size_t>(aIdx)], lTime);
+          if (aIdx + 1 < static_cast<int>(ldoc.lines.size())) {
+            liveCtx.nextLyric = ldoc.lines[static_cast<size_t>(aIdx + 1)].text;
+          }
+        } else {
+          const int lIdx = iota::model::findLatestLyricLineIndex(ldoc, lTime);
+          if (lIdx + 1 >= 0 && lIdx + 1 < static_cast<int>(ldoc.lines.size())) {
+            liveCtx.nextLyric = ldoc.lines[static_cast<size_t>(lIdx + 1)].text;
+          }
+        }
+        foundLyric = true;
+        break;
+      }
+      if (foundLyric) break;
+    }
     liveCtx.isPlaying = mctx.isPlaying;
     liveCtx.isExporting = mctx.isExporting;
     impl_->liveScriptRuntime.evaluateFrame(project.metadata.liveScriptCode, liveCtx);
@@ -5949,6 +6371,15 @@ iota::rhi::RenderTargetHandle SceneRenderer::renderFrame(const iota::model::Proj
             impl_->finishMaskScratchPass(targetRt, project, elRef, outStats);
           } else {
             impl_->renderTextElement(project, compIdx, eIdx, elRef, audio, timing, compMctx, fadeVal, outStats);
+          }
+          break;
+        case iota::model::ElementType::Lyrics:
+          if (allowOwnMaskScratch && hasActiveMaskProp(elRef.props)) {
+            impl_->beginMaskScratchPass();
+            impl_->renderLyricsElement(project, compIdx, eIdx, elRef, audio, timing, compMctx, fadeVal, outStats);
+            impl_->finishMaskScratchPass(targetRt, project, elRef, outStats);
+          } else {
+            impl_->renderLyricsElement(project, compIdx, eIdx, elRef, audio, timing, compMctx, fadeVal, outStats);
           }
           break;
         case iota::model::ElementType::BlurEffect:
