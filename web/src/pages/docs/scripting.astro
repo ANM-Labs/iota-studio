@@ -29,7 +29,10 @@ const liveCtxApi = [
   ['ctx.isPlaying, ctx.isExporting, ctx.workAreaStart, ctx.workAreaEnd', 'Playback/export state flags and work area bounds.'],
   ['ctx.barCount, ctx:bar(i)', 'Number of spectrum bars and 1-based smoothed spectrum magnitude lookup.'],
   ['ctx.markerCount, ctx:currentSection(), ctx:nextMarker()', 'Current marker label and (timeUntil, label) of the next upcoming marker.'],
+  ['ctx.title, ctx.artist, ctx.album', 'Current audio track title, artist, and album metadata strings.'],
+  ['ctx.lyric, ctx.nextLyric, ctx.lyricProgress', 'Active synced lyric line, upcoming line, and normalized line progress [0..1] from the first visible Lyrics layer.'],
   ['shader.setFloat(name, v), setVec2(name, x, y), setVec4(name, x, y, z, w), setInt(name, v)', 'Upload custom uniforms directly into every GLSL CustomShader pass on the current frame.'],
+  ['text.set(layerName, str), text.typewrite(str, progress [, cursor])', 'Override any Text layer string per frame and slice UTF-8 text cleanly on codepoint boundaries with an optional cursor.'],
 ];
 
 const retimeExample = `-- Retime Outro to Audio Duration

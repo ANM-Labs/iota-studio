@@ -1,0 +1,193 @@
+---
+import DocsLayout from '../../layouts/DocsLayout.astro';
+
+const presets = [
+  ['CinemaFade', 'SingleLine', 'SlideUp + Fade', 'ColorShift', 'Soft ease-out upward drift with airy tracking for clean editorial subtitles.'],
+  ['AppleMusicFlow', 'AppleMusicScroll', 'SlideUp (Spring)', 'HdrGlow', 'Spring-scrolling vertical stack (2 before / 3 after) with active scale & luminous HDR lift.'],
+  ['KaraokeSweep', 'DualLine', 'Fade', 'KaraokeSweep', 'Sub-pixel left-to-right GPU fill sweep synced to ELRC/YAML word timings or line duration.'],
+  ['KineticSlide', 'SingleLine', 'SlideLeft / SlideRight', 'ColorShift', 'Snappy horizontal whip-slide with elastic overshoot on enter and crisp exit.'],
+  ['BlurDissolve', 'SingleLine', 'ExpandTracking', 'HdrGlow', 'Ethereal letter-tracking expansion and scale-breathe dissolve for atmospheric visuals.'],
+  ['Typewriter', 'SingleLine', 'Typewriter + Cursor', 'None', 'True UTF-8 codepoint-safe character typing with blinking Bar (|) cursor.'],
+  ['WordPopBeat', 'SingleLine', 'WordPop + ScaleShrink', 'WordPop', 'Per-word scale bounce & HDR glow burst synced to word timings and audio beat punch.'],
+  ['GlitchSnap', 'SingleLine', 'GlitchSnap', 'HdrGlow', 'High-energy horizontal jitter snap-in and snap-out tuned for drops.'],
+];
+
+const tokens = [
+  ['{ArtistAndTitle}', "Track artist and title formatted as 'Artist - Title' (falls back to title if artist is empty)."],
+  ['{MarkedArtistAndTitle}', "Two-line label: 'Iota Studio' above 'Artist - Title'."],
+  ['{ArtistOrTitle}', 'Displays Artist if present in track metadata, otherwise falls back to Title.'],
+  ['{Artist}', 'Track artist tag extracted from audio metadata (ID3 / Vorbis / FFprobe).'],
+  ['{Title}', 'Track title tag (or filename stem fallback).'],
+  ['{Album}', 'Album name tag from audio metadata.'],
+  ['{TimeCurrent}', 'Current playback timestamp formatted as MM:SS.'],
+  ['{TimeRemaining}', 'Remaining track duration formatted as -MM:SS.'],
+  ['{TimeLength}', 'Total loaded audio track length formatted as MM:SS.'],
+  ['{Fps}', 'Live Studio viewport or fixed export frame rate.'],
+  ['{FrameTime}', "Last rendered frame time in milliseconds (e.g. '4.2 ms')."],
+  ['{StatFlush}', "Last frame's GPU draw call count."],
+  ['{RTSwitch}', 'Render target switch count during the last frame.'],
+];
+
+const uris = [
+  ['composition:0', 'Samples everything rendered beneath the current layer inside the same composition (adjustment layer capture).'],
+  ['composition:1', 'Samples the offscreen render target produced by Composition 1 (use composition:2, composition:3, etc. for other comps).'],
+  ['local:<filename>', 'References an image, .lrc / .lyricsfile.yaml file, GLSL shader (.glsl/.frag/.vert), video clip, audio track, or custom font embedded inside the .iota archive.'],
+  ['internalres:white / black / transparent', 'Built-in solid 1x1 procedural textures.'],
+  ['internalres:vignette80 / rainbow128', 'Built-in radial vignette mask and smooth 128-step horizontal rainbow ramp.'],
+  ['internalres:particle_blur01 / particle_circle_blur4 / lens_flare', 'Built-in soft particle glow discs and procedural lens flare textures.'],
+  ['internalres:placeholderart5', 'Default procedurally generated album cover placeholder texture.'],
+];
+
+const lrcExample = `[ti:Silver Eclipse]
+[ar:ANM]
+[offset:0]
+[00:12.00]<00:12.00>We <00:12.45>rise <00:13.10>into <00:13.60>the <00:14.00>night
+[00:18.20]星が降る夜
+[00:18.20]A night of falling stars`;
+
+const yamlExample = `version: "1.0"
+metadata:
+  title: "GIRLS"
+  artist: "K/DA"
+  offset_ms: 0
+lines:
+  - text: "Girls will be girls, yeah, we do what we want"
+    start_ms: 7840
+    end_ms: 11200
+    words:
+      - text: "Girls "
+        start_ms: 7840
+        end_ms: 8320
+      - text: "will "
+        start_ms: 8320
+        end_ms: 8580`;
+---
+
+<DocsLayout
+  title="Lyrics (.lrc / .lyricsfile.yaml), Text Tokens & URIs"
+  description="Complete guide to synced .lrc, Enhanced LRC, and .lyricsfile.yaml lyrics layers, 8 built-in presets, native Text Typewriter, dynamic tokens, and resource URIs."
+>
+  <div>
+    <p class="text-xs font-semibold uppercase tracking-wider text-cyan-400">Core Reference</p>
+    <h1 class="mt-2 text-3xl font-bold tracking-tight text-white">Lyrics, Text Tokens &amp; Resource URIs</h1>
+    <p class="mt-3 text-slate-300">
+      Iota Studio renders Unicode, CJK, and RTL typography via Windows DirectWrite / Linux FreeType+HarfBuzz into a
+      dynamic 2048×2048 GPU glyph atlas—powering both live metadata <strong class="text-white">Text</strong> layers and
+      the dedicated synced <strong class="text-white">Lyrics</strong> layer.
+    </p>
+  </div>
+
+  <section class="space-y-4">
+    <h2 class="text-xl font-semibold text-white">1. Synced Lyrics Layer (<code class="text-cyan-300">Lyrics</code>)</h2>
+    <p class="text-sm text-slate-300">
+      Add a <strong class="text-white">Lyrics</strong> layer from the Hierarchy panel, click
+      <strong class="text-white">Import Lyrics...</strong> (or drag a file from the Asset Browser), and pick an
+      <strong class="text-white">Animation Preset</strong>. The parser automatically detects all three formats:
+    </p>
+    <div class="grid gap-4 lg:grid-cols-2">
+      <div class="rounded-xl border border-slate-800 bg-slate-900/40 p-4">
+        <div class="text-xs font-semibold uppercase tracking-wider text-cyan-300">Standard &amp; Enhanced LRC (.lrc)</div>
+        <p class="mt-1 text-xs text-slate-400">
+          Supports <code class="text-slate-200">[mm:ss.xx]</code>, repeated chorus timestamps, <code class="text-slate-200">[offset:]</code>,
+          inline <code class="text-slate-200">&lt;mm:ss.xx&gt;</code> word karaoke, and same-timestamp dual-line translations.
+        </p>
+        <pre class="mt-3 overflow-x-auto rounded-lg bg-slate-950 p-3 text-xs text-slate-200"><code>{lrcExample}</code></pre>
+      </div>
+      <div class="rounded-xl border border-slate-800 bg-slate-900/40 p-4">
+        <div class="text-xs font-semibold uppercase tracking-wider text-cyan-300">Lyricsfile YAML (.lyricsfile.yaml v1.0)</div>
+        <p class="mt-1 text-xs text-slate-400">
+          Native support for <code class="text-slate-200">metadata</code>, exact <code class="text-slate-200">start_ms</code> /
+          <code class="text-slate-200">end_ms</code>, word-level <code class="text-slate-200">words[]</code>, and
+          <code class="text-slate-200">instrumental: true</code>.
+        </p>
+        <pre class="mt-3 overflow-x-auto rounded-lg bg-slate-950 p-3 text-xs text-slate-200"><code>{yamlExample}</code></pre>
+      </div>
+    </div>
+
+    <h3 class="pt-2 text-base font-semibold text-white">8 Built-In Animation Presets</h3>
+    <div class="overflow-x-auto rounded-xl border border-slate-800">
+      <table class="w-full text-left text-sm">
+        <thead class="bg-slate-900/80 text-xs uppercase text-slate-400">
+          <tr>
+            <th class="px-4 py-3">Preset</th>
+            <th class="px-4 py-3">Layout</th>
+            <th class="px-4 py-3">Motion</th>
+            <th class="px-4 py-3">Highlight</th>
+            <th class="px-4 py-3">Style</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-800/80 bg-slate-950/40 text-slate-300">
+          {presets.map(([name, layout, motion, hl, desc]) => (
+            <tr>
+              <td class="px-4 py-2.5 font-mono text-xs font-semibold text-cyan-300">{name}</td>
+              <td class="px-4 py-2.5 text-xs text-slate-200">{layout}</td>
+              <td class="px-4 py-2.5 text-xs text-slate-300">{motion}</td>
+              <td class="px-4 py-2.5 text-xs text-indigo-300">{hl}</td>
+              <td class="px-4 py-2.5 text-xs">{desc}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <p class="text-xs text-slate-400">
+      Every preset is a starting point—you can freely mix any <code class="text-slate-200">enterStyle</code>,
+      <code class="text-slate-200">exitStyle</code>, <code class="text-slate-200">layoutMode</code>,
+      <code class="text-slate-200">motionEasing</code>, and <code class="text-slate-200">syncOffsetMs</code> afterward.
+    </p>
+  </section>
+
+  <section class="space-y-3">
+    <h2 class="text-xl font-semibold text-white">2. Native Text Typewriter Reveal</h2>
+    <div class="rounded-xl border border-slate-800 bg-slate-900/40 p-5 text-sm text-slate-300">
+      Every <strong class="text-white">Text</strong> layer includes two built-in Typography properties:
+      <code class="text-cyan-300">typewriterReveal</code> (<code class="text-slate-200">0.0..1.0</code>, natively keyframeable)
+      and <code class="text-cyan-300">typewriterCursor</code> (<code class="text-slate-200">None</code>, <code class="text-slate-200">Bar |</code>,
+      <code class="text-slate-200">Underscore _</code>, <code class="text-slate-200">Block ▌</code>). Slicing runs strictly on
+      UTF-8 codepoint boundaries after live token expansion—so Japanese, Korean, and emoji characters are never clipped mid-glyph.
+    </div>
+  </section>
+
+  <section class="space-y-4">
+    <h2 class="text-xl font-semibold text-white">3. Dynamic Text Tokens</h2>
+    <div class="overflow-x-auto rounded-xl border border-slate-800">
+      <table class="w-full text-left text-sm">
+        <thead class="bg-slate-900/80 text-xs uppercase text-slate-400">
+          <tr>
+            <th class="px-4 py-3">Token</th>
+            <th class="px-4 py-3">Output</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-800/80 bg-slate-950/40 text-slate-300">
+          {tokens.map(([tok, desc]) => (
+            <tr>
+              <td class="px-4 py-2.5 font-mono text-xs text-cyan-300">{tok}</td>
+              <td class="px-4 py-2.5">{desc}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="space-y-4">
+    <h2 class="text-xl font-semibold text-white">4. Resource URIs</h2>
+    <div class="overflow-x-auto rounded-xl border border-slate-800">
+      <table class="w-full text-left text-sm">
+        <thead class="bg-slate-900/80 text-xs uppercase text-slate-400">
+          <tr>
+            <th class="px-4 py-3">URI Pattern</th>
+            <th class="px-4 py-3">Meaning</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-800/80 bg-slate-950/40 text-slate-300">
+          {uris.map(([uri, desc]) => (
+            <tr>
+              <td class="px-4 py-2.5 font-mono text-xs text-indigo-300">{uri}</td>
+              <td class="px-4 py-2.5">{desc}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</DocsLayout>

@@ -34,48 +34,81 @@ export interface DocsNavItem {
   title: string;
   href: string;
   summary: string;
+  section: 'Start Here' | 'Core Reference' | 'Guides & Integrations' | 'Platform & Dev';
 }
 
 export const DOCS_NAV: DocsNavItem[] = [
   {
     title: 'Getting Started',
     href: '/docs/',
-    summary: 'Overview, project formats (.iota / .viz / .json), portable audio paths, and shortcuts.',
+    summary: 'Overview, project formats (.iota / .viz / .json), portable audio paths, and workflow.',
+    section: 'Start Here',
+  },
+  {
+    title: 'Timeline & Keyframes',
+    href: '/docs/timeline/',
+    summary: 'Stopwatch animation, Dope Sheet multi-key editing, Separate Dimensions, and dual Value/Speed Graph Editor.',
+    section: 'Start Here',
+  },
+  {
+    title: 'Keyboard Shortcuts',
+    href: '/docs/shortcuts/',
+    summary: 'Complete Studio keyboard & mouse shortcuts for playback, timeline editing, layers, and Graph Editor.',
+    section: 'Start Here',
   },
   {
     title: 'Elements & MVars',
     href: '/docs/elements/',
-    summary: 'All 19 layer types (including ParticleForm and Null rigging), SoundKeys bands, and all 26 MVar audio-reactive signal modes.',
+    summary: 'All 20 layer types (including Lyrics, ParticleForm, and Null rigging), SoundKeys bands, and all 26 MVar signal modes.',
+    section: 'Core Reference',
+  },
+  {
+    title: 'Lyrics & Text Tokens',
+    href: '/docs/lyrics-and-text/',
+    summary: 'Synced .lrc / ELRC / .lyricsfile.yaml lyrics with 8 animation presets, native Text Typewriter, dynamic tokens, and URIs.',
+    section: 'Core Reference',
   },
   {
     title: 'Custom GLSL Shaders',
     href: '/docs/shaders/',
-    summary: 'GLSL 450 uniforms, canvas-below Post-FX, and OKLab / linear RGB color palettes.',
+    summary: 'GLSL 450 uniforms, @param Inspector controls, canvas-below Post-FX, and OKLab / linear RGB color palettes.',
+    section: 'Core Reference',
   },
   {
     title: 'Lua 5.4 Scripting',
     href: '/docs/scripting/',
-    summary: 'Sandboxed Lua automation scripts, 6 starter macros, and per-frame on_frame(ctx) GLSL shader uniforms.',
+    summary: 'Sandboxed Lua automation scripts, 6 starter macros, and per-frame on_frame(ctx) shader & text/lyric hooks.',
+    section: 'Core Reference',
+  },
+  {
+    title: 'Tutorials',
+    href: '/docs/tutorials/',
+    summary: 'Step-by-step guides: SoundKeys audio-reactive builds, karaoke lyrics, and Lua-driven orbital HUD shaders.',
+    section: 'Guides & Integrations',
   },
   {
     title: 'MCP & Live Bridge',
     href: '/docs/mcp/',
     summary: 'Opt-in stdio MCP server (iota_mcp), Live Studio Bridge IPC, and safe working copies.',
+    section: 'Guides & Integrations',
   },
   {
     title: 'Linux & Wayland',
     href: '/docs/linux/',
     summary: 'Distro packages, CMake presets, Wayland vblank pacing, VA-API export, and Arch PKGBUILD.',
+    section: 'Platform & Dev',
   },
   {
     title: 'Building & Architecture',
     href: '/docs/building/',
     summary: 'System requirements, tech stack, module layout, Windows/Linux/Wasm builds, tests, and installers.',
+    section: 'Platform & Dev',
   },
   {
     title: 'Contributing & Codebase',
     href: '/docs/contributing/',
     summary: 'Contributor workflow, module map, extension recipes (effects, shaders, templates), and CI checks.',
+    section: 'Platform & Dev',
   },
 ];
 
@@ -94,7 +127,8 @@ export const ELEMENTS: ElementInfo[] = [
   { name: 'Image', category: 'Visual', summary: 'Bundled or procedural textures with optional per-layer Gaussian/Kawase blur and HDR emissive gain.' },
   { name: 'Video', category: 'Visual', summary: 'FFmpeg libav* video playback with planar GPU YUV decoding, loop/trim modes, audio track import, and offline media fallback.' },
   { name: 'Shape', category: 'Visual', summary: 'Analytic 2D SDF vector shapes (Rectangle, Ellipse, Ring, Polygon, Star, Line) with gradients, aligned strokes, Trim Paths, and dashes.' },
-  { name: 'Text', category: 'Visual', summary: 'Unicode-shaped typography with dynamic glyph atlas, circularly dilated outlines, drop shadows, word wrap, and live tokens.' },
+  { name: 'Text', category: 'Visual', summary: 'Unicode-shaped typography with dynamic glyph atlas, circularly dilated outlines, drop shadows, live tokens, and native UTF-8 Typewriter Reveal & Cursor.' },
+  { name: 'Lyrics', category: 'Visual', summary: 'Synced .lrc, Enhanced LRC (word karaoke), and .lyricsfile.yaml layer with 8 built-in presets, sub-pixel GPU karaoke sweep, dual-line translations, and beat pulse.' },
   { name: 'StatText', category: 'Visual', summary: 'Dynamic live telemetry and audio track readout overlay driven by text tokens.' },
   { name: 'AppLogo', category: 'Visual', summary: 'Stylized logo element with alpha/glow controls compatible with preset compositions.' },
   { name: 'Null', category: 'Visual', summary: 'Invisible transform controller layer for AE-style parent/child rigging hierarchies without rendering pixels.' },

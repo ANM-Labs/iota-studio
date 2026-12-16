@@ -1,0 +1,125 @@
+---
+import DocsLayout from '../../layouts/DocsLayout.astro';
+import { withBase } from '../../lib/url';
+
+const easingModes = [
+  ['Linear', 'Diamond', 'Constant rate of change between keyframes with sharp velocity corners.'],
+  ['Easy Ease (F9)', 'Hourglass', 'Smooth cubic ease-in and ease-out on both sides of the keyframe.'],
+  ['Ease In (Shift+F9)', 'Half-Right Diamond', 'Gradually decelerates into the keyframe.'],
+  ['Ease Out (Ctrl+Shift+F9)', 'Half-Left Diamond', 'Gradually accelerates out of the keyframe.'],
+  ['Hold / Step', 'Square', 'Holds the exact value until the next keyframe with an instant jump.'],
+  ['Custom Bezier / Continuous', 'Circle', 'Editable cubic Bezier tangent handles with Auto, Continuous, or Broken slopes.'],
+];
+---
+
+<DocsLayout
+  title="Timeline, Keyframes & Graph Editor"
+  description="After Effects style keyframe workflow, Separate Dimensions, Dope Sheet multi-key editing, and dual Value/Speed Graph Editor in Iota Studio."
+>
+  <div>
+    <p class="text-xs font-semibold uppercase tracking-wider text-cyan-400">Start Here</p>
+    <h1 class="mt-2 text-3xl font-bold tracking-tight text-white">Timeline, Keyframes &amp; Graph Editor</h1>
+    <p class="mt-3 text-slate-300">
+      Iota Studio uses an After Effects / Premiere Pro style keyframe workflow across both the
+      <strong class="text-white">Inspector</strong> and the <strong class="text-white">Audio &amp; Timeline</strong> panel,
+      supporting Dope Sheet multi-key editing, clip trimming/fades, parent rigging, and a timeline-aligned
+      Value &amp; Speed Graph Editor.
+    </p>
+  </div>
+
+  <section class="space-y-4">
+    <h2 class="text-xl font-semibold text-white">1. Stopwatch, Live Values &amp; Separate Dimensions</h2>
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div class="rounded-xl border border-slate-800 bg-slate-900/40 p-5">
+        <h3 class="text-sm font-semibold text-cyan-300">Arming Keyframes</h3>
+        <p class="mt-2 text-sm text-slate-300">
+          Click the circular <strong class="text-white">Stopwatch</strong> button next to any animatable property
+          (Transform, Opacity, Blur, Glow, Text Typewriter Reveal, or Shader <code class="text-cyan-300">@param</code>)
+          to enable animation and drop the first keyframe at the playhead.
+        </p>
+      </div>
+      <div class="rounded-xl border border-slate-800 bg-slate-900/40 p-5">
+        <h3 class="text-sm font-semibold text-cyan-300">Live Evaluated Cyan Fields</h3>
+        <p class="mt-2 text-sm text-slate-300">
+          Armed controls display live evaluated values in cyan and automatically update or insert a keyframe when edited—preserving
+          existing easing when modifying an existing key. Use <code class="text-cyan-300">&lt; ◆ &gt;</code> to jump between keys or toggle at the playhead.
+        </p>
+      </div>
+      <div class="rounded-xl border border-slate-800 bg-slate-900/40 p-5">
+        <h3 class="text-sm font-semibold text-cyan-300">Separate Dimensions</h3>
+        <p class="mt-2 text-sm text-slate-300">
+          Click <strong class="text-white">Sep</strong> on <code class="text-cyan-300">position</code> or
+          <code class="text-cyan-300">scale</code> to split into independent X and Y tracks
+          (<code class="text-cyan-300">position.x</code>, <code class="text-cyan-300">position.y</code>) for curved arcs and
+          asymmetric easing. Click <strong class="text-white">Join</strong> to merge back.
+        </p>
+      </div>
+      <div class="rounded-xl border border-slate-800 bg-slate-900/40 p-5">
+        <h3 class="text-sm font-semibold text-cyan-300">Sub-Composition Local Time</h3>
+        <p class="mt-2 text-sm text-slate-300">
+          Nested compositions expose <code class="text-cyan-300">startOffsetSec</code> and
+          <code class="text-cyan-300">durationSec</code>, keeping sub-comp keyframes and trim handles perfectly synced
+          when referenced from Composition 0.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="space-y-4">
+    <h2 class="text-xl font-semibold text-white">2. Layers, Clip Trimming &amp; Context Menu</h2>
+    <ul class="space-y-2.5 rounded-xl border border-slate-800 bg-slate-900/40 p-5 text-sm text-slate-300">
+      <li><strong class="text-white">Layer Twirl-Down (&gt;):</strong> Expand any layer for inline Transform scrubbers, active animated tracks, and a <strong class="text-white">+ Property...</strong> picker to expose any property or shader <code class="text-cyan-300">@param</code> directly in the Timeline.</li>
+      <li><strong class="text-white">Unified Context Menu:</strong> Right-click either a layer header or its clip bar for Rename (<code class="text-cyan-300">F2</code>), Solo / Mute / Lock, Duplicate, Split at Playhead (<code class="text-cyan-300">Ctrl+Shift+D</code>), Trim/Align In/Out, Pre-Compose (<code class="text-cyan-300">Ctrl+Shift+C</code>), and Keyframe actions.</li>
+      <li><strong class="text-white">Trimming, Fades &amp; Slipping:</strong> Drag left/right clip edges for In/Out points, drag top-corner handles for smooth Fade In / Fade Out, <code class="text-cyan-300">Alt+Drag</code> the clip body to slip In/Out without moving keyframes (plain drag moves both together), and drag layer headers vertically to reorder.</li>
+      <li><strong class="text-white">Work Area &amp; Markers:</strong> Press <code class="text-cyan-300">B</code> / <code class="text-cyan-300">N</code> to set Work Area bounds for looping or partial FFmpeg export, and <code class="text-cyan-300">M</code> to drop named section markers accessible from Lua scripts.</li>
+      <li><strong class="text-white">Timecode &amp; Snapping:</strong> Switch ruler units between SMPTE (<code class="text-cyan-300">HH:MM:SS:FF</code>), Seconds, and Frames, and toggle Snap to align edits onto frame ticks, playhead, or neighboring keyframes.</li>
+    </ul>
+  </section>
+
+  <section class="space-y-4">
+    <h2 class="text-xl font-semibold text-white">3. Dope Sheet Multi-Key Editing &amp; Easing</h2>
+    <p class="text-sm text-slate-300">
+      Marquee-drag across empty keyframe space to box-select keys across tracks, or <code class="text-cyan-300">Ctrl+Click</code>
+      individual keys. Hold <code class="text-cyan-300">Alt</code> while dragging the first or last key of a multi-key selection to
+      proportionally time-stretch the entire animation.
+    </p>
+    <div class="overflow-x-auto rounded-xl border border-slate-800">
+      <table class="w-full text-left text-sm">
+        <thead class="bg-slate-900/80 text-xs uppercase text-slate-400">
+          <tr>
+            <th class="px-4 py-3">Easing Mode</th>
+            <th class="px-4 py-3">Key Icon</th>
+            <th class="px-4 py-3">Behavior</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-800/80 bg-slate-950/40 text-slate-300">
+          {easingModes.map(([name, icon, desc]) => (
+            <tr>
+              <td class="px-4 py-2.5 font-medium text-white">{name}</td>
+              <td class="px-4 py-2.5 font-mono text-xs text-cyan-300">{icon}</td>
+              <td class="px-4 py-2.5">{desc}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="space-y-4">
+    <h2 class="text-xl font-semibold text-white">4. Value &amp; Speed Graph Editor</h2>
+    <div class="rounded-xl border border-slate-800 bg-slate-900/40 p-5 text-sm text-slate-300 space-y-3">
+      <p>
+        Click <strong class="text-white">Graph</strong> in the Timeline toolbar to switch between Dope Sheet and the
+        timeline-aligned Curve Graph Editor:
+      </p>
+      <ul class="list-disc pl-5 space-y-1.5">
+        <li><strong class="text-white">Value Graph vs. Speed Graph:</strong> Value mode plots exact numeric values (Y) over time (X) with draggable cubic Bezier handles; Speed mode plots rate-of-change (units/sec) with horizontal influence handles and vertical speed drag.</li>
+        <li><strong class="text-white">Tangent Modes &amp; Modifiers:</strong> Supports <strong class="text-white">Auto</strong> (C1 smooth), <strong class="text-white">Continuous</strong> (locked slope, independent handle lengths), and <strong class="text-white">Broken</strong> (corner handles). <code class="text-cyan-300">Alt+Drag</code> any tangent handle to break it; <code class="text-cyan-300">Shift+Drag</code> to lock X or Y axis; <code class="text-cyan-300">Alt+Wheel</code> to zoom the Y-axis.</li>
+        <li><strong class="text-white">Numeric Keyframe Velocity:</strong> Press <code class="text-cyan-300">Ctrl+Shift+K</code> (or right-click keys → <em>Keyframe Velocity...</em>) to enter exact Incoming/Outgoing Speed and Influence % (<code class="text-cyan-300">0.01..100%</code>).</li>
+      </ul>
+      <p class="pt-1 text-xs text-slate-400">
+        See <a href={withBase('/docs/shortcuts/')} class="text-cyan-300 underline hover:text-cyan-200">Keyboard Shortcuts</a> for the complete list of Timeline &amp; Graph Editor hotkeys.
+      </p>
+    </div>
+  </section>
+</DocsLayout>
