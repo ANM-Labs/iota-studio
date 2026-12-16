@@ -83,23 +83,30 @@ jobs:
           if ($env:GH_TOKEN) { $headers['Authorization'] = "Bearer $env:GH_TOKEN" }
           $downloadUrl = $null
           try {
-            $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/FFmpeg-Builds/FFmpeg-Builds/releases/tags/latest' -Headers $headers
+            $releases = Invoke-RestMethod -Uri 'https://api.github.com/repos/FFmpeg-Builds/FFmpeg-Builds/releases?per_page=5' -Headers $headers
             $candidates = @()
-            foreach ($asset in $rel.assets) {
-              if ($asset.name -match '^ffmpeg-n(\d+\.\d+)-latest-win64-gpl-shared-\1\.zip$') {
-                $candidates += [pscustomobject]@{
-                  Ver = [version]$matches[1]
-                  Url = $asset.browser_download_url
+            $fallbackUrl = $null
+            foreach ($rel in $releases) {
+              foreach ($asset in $rel.assets) {
+                if ($asset.name -match '^ffmpeg-n(\d+\.\d+)-.*-win64-gpl-shared-\1\.zip$') {
+                  $candidates += [pscustomobject]@{
+                    Ver = [version]$matches[1]
+                    Url = $asset.browser_download_url
+                  }
+                } elseif (-not $fallbackUrl -and $asset.name -match 'win64-gpl-shared\.zip$') {
+                  $fallbackUrl = $asset.browser_download_url
                 }
               }
+              if ($candidates.Count -gt 0 -or $fallbackUrl) { break }
             }
             $best = $candidates | Sort-Object Ver -Descending | Select-Object -First 1
             if ($best) { $downloadUrl = $best.Url }
+            elseif ($fallbackUrl) { $downloadUrl = $fallbackUrl }
           } catch {
             Write-Warning "GitHub API lookup for FFmpeg-Builds failed: $_"
           }
           if (-not $downloadUrl) {
-            $downloadUrl = 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip'
+            throw 'Could not locate a win64-gpl-shared FFmpeg SDK zip from FFmpeg-Builds releases.'
           }
           Write-Host "Downloading FFmpeg shared SDK from: $downloadUrl"
           $zipPath = Join-Path '${{ runner.temp }}' 'ffmpeg-shared.zip'
