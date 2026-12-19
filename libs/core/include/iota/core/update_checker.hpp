@@ -62,7 +62,7 @@ struct ReleaseInfo {
 [[nodiscard]] std::optional<ReleaseInfo> parseGitHubReleaseJson(
     std::string_view jsonBody,
     std::string_view currentVersion,
-    std::string_view fallbackReleasesUrl = "https://github.com/vorlie/iota-studio/releases",
+    std::string_view fallbackReleasesUrl = "https://github.com/ANM-Labs/iota-studio/releases",
     std::string* outError = nullptr,
     bool preferMcpAsset = false);
 
@@ -85,9 +85,9 @@ struct UpdateCheckSnapshot {
 /// Non-blocking asynchronous GitHub Releases update checker backed by WinHTTP.
 class UpdateChecker {
  public:
-  static constexpr const char* kDefaultRepoOwner = "vorlie";
+  static constexpr const char* kDefaultRepoOwner = "ANM-Labs";
   static constexpr const char* kDefaultRepoName = "iota-studio";
-  static constexpr const char* kReleasesPageUrl = "https://github.com/vorlie/iota-studio/releases";
+  static constexpr const char* kReleasesPageUrl = "https://github.com/ANM-Labs/iota-studio/releases";
 
   UpdateChecker() = default;
   ~UpdateChecker();

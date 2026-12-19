@@ -168,11 +168,11 @@ constexpr std::array<ExternalResourceCategory, 6> kResourceCategories = {{
         "Iota Studio & Official Resources",
         false,
         {{
-            {"Iota Studio Website", "Project overview, WebAssembly edition, and platform download links.", "https://vorlie.github.io/iota-studio/"},
-            {"Online Documentation", "Full manual covering elements, 26 MVar modes, Custom Shaders, and building from source.", "https://vorlie.github.io/iota-studio/docs/"},
-            {"Iota GLSL Palette Manager", "Design color gradients and export ready-to-paste @param shader snippets for Iota Studio.", "https://vorlie.github.io/iota-studio/palette/"},
-            {"Community Templates", "Browse and download .iota visualizer templates and presets.", "https://vorlie.github.io/iota-studio/templates/"},
-            {"GitHub Releases & Android APK", "Latest Windows, Linux, and signed Android ARM64 releases.", "https://github.com/vorlie/iota-studio/releases/latest"},
+            {"Iota Studio Website", "Project overview, WebAssembly edition, and platform download links.", "https://anm-labs.github.io/iota-studio/"},
+            {"Online Documentation", "Full manual covering elements, 26 MVar modes, Custom Shaders, and building from source.", "https://anm-labs.github.io/iota-studio/docs/"},
+            {"Iota GLSL Palette Manager", "Design color gradients and export ready-to-paste @param shader snippets for Iota Studio.", "https://anm-labs.github.io/iota-studio/palette/"},
+            {"Community Templates", "Browse and download .iota visualizer templates and presets.", "https://anm-labs.github.io/iota-studio/templates/"},
+            {"GitHub Releases & Android APK", "Latest Windows, Linux, and signed Android ARM64 releases.", "https://github.com/ANM-Labs/iota-studio/releases/latest"},
         }},
         5,
     },
@@ -460,23 +460,23 @@ void drawWelcomeTab(WelcomePanelState& state,
   ImGui::Spacing();
   ImGui::SeparatorText("External Resources");
   if (ImGui::Button("Website")) {
-    actions.openExternalUrl = "https://vorlie.github.io/iota-studio/";
+    actions.openExternalUrl = "https://anm-labs.github.io/iota-studio/";
   }
   ImGui::SameLine();
   if (ImGui::Button("Online Docs")) {
-    actions.openExternalUrl = "https://vorlie.github.io/iota-studio/docs/";
+    actions.openExternalUrl = "https://anm-labs.github.io/iota-studio/docs/";
   }
   ImGui::SameLine();
   if (ImGui::Button("Templates")) {
-    actions.openExternalUrl = "https://vorlie.github.io/iota-studio/templates/";
+    actions.openExternalUrl = "https://anm-labs.github.io/iota-studio/templates/";
   }
   ImGui::SameLine();
   if (ImGui::Button("Palette Manager")) {
-    actions.openExternalUrl = "https://vorlie.github.io/iota-studio/palette/";
+    actions.openExternalUrl = "https://anm-labs.github.io/iota-studio/palette/";
   }
   ImGui::SameLine();
   if (ImGui::Button("Releases")) {
-    actions.openExternalUrl = "https://github.com/vorlie/iota-studio/releases/latest";
+    actions.openExternalUrl = "https://github.com/ANM-Labs/iota-studio/releases/latest";
   }
   ImGui::SameLine();
   if (ImGui::Button("All Resources...")) {

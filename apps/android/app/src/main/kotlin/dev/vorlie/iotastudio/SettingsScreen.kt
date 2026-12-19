@@ -538,7 +538,7 @@ fun SettingsScreen(
                                 try {
                                     val intent = Intent(
                                         Intent.ACTION_VIEW,
-                                        Uri.parse("https://github.com/vorlie/iota-studio")
+                                        Uri.parse("https://github.com/ANM-Labs/iota-studio")
                                     )
                                     context.startActivity(intent)
                                 } catch (_: Exception) {

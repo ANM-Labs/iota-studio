@@ -195,7 +195,7 @@ const baseDl = `${SITE.releasesUrl}/download/${tag}`;
           </div>
           <div class="mt-4 rounded-lg border border-slate-800 bg-[#080b11] p-3 text-xs text-slate-300">
             <div class="font-semibold text-white">Arch Linux (PKGBUILD)</div>
-            <pre class="mt-1.5 overflow-x-auto font-mono text-[11px] text-cyan-200"><code id="arch-cmd">git clone https://github.com/vorlie/iota-studio.git
+            <pre class="mt-1.5 overflow-x-auto font-mono text-[11px] text-cyan-200"><code id="arch-cmd">git clone https://github.com/ANM-Labs/iota-studio.git
 cd iota-studio/packaging/arch &amp;&amp; makepkg -si</code></pre>
           </div>
         </div>
@@ -381,8 +381,8 @@ cd iota-studio/packaging/arch &amp;&amp; makepkg -si</code></pre>
         if (linTarSize) linTarSize.textContent = tarAsset ? formatBytes(tarAsset.size) : '';
         if (archCmd) {
           archCmd.textContent = isMcp
-            ? 'git clone https://github.com/vorlie/iota-studio.git\ncd iota-studio/packaging/arch && IOTA_BUILD_MCP=ON makepkg -si'
-            : 'git clone https://github.com/vorlie/iota-studio.git\ncd iota-studio/packaging/arch && makepkg -si';
+            ? 'git clone https://github.com/ANM-Labs/iota-studio.git\ncd iota-studio/packaging/arch && IOTA_BUILD_MCP=ON makepkg -si'
+            : 'git clone https://github.com/ANM-Labs/iota-studio.git\ncd iota-studio/packaging/arch && makepkg -si';
         }
 
         // Android APK

@@ -5,7 +5,7 @@ pkgver=2.4.0
 pkgrel=1
 pkgdesc="Native desktop studio and OpenGL 4.5 engine for designing and exporting audio-reactive music visualizers"
 arch=('x86_64')
-url="https://github.com/vorlie/iota-studio"
+url="https://github.com/ANM-Labs/iota-studio"
 license=('GPL-3.0-or-later')
 depends=(
   'alsa-lib'
@@ -42,7 +42,7 @@ optdepends=(
 )
 provides=('iota-studio')
 conflicts=('iota-studio')
-source=("${pkgname}::git+https://github.com/vorlie/iota-studio.git")
+source=("${pkgname}::git+https://github.com/ANM-Labs/iota-studio.git")
 sha256sums=('SKIP')
 
 pkgver() {

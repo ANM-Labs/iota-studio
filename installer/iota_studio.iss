@@ -27,7 +27,7 @@
 #define AppPublisher "Iota Studio"
 #define AppExeName "iota_studio.exe"
 #define McpExeName "iota_mcp.exe"
-#define AppRepoUrl "https://github.com/vorlie/iota-studio"
+#define AppRepoUrl "https://github.com/ANM-Labs/iota-studio"
 #define FfmpegUrl "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.7z"
 #define FfmpegArchiveName "ffmpeg-release-essentials.7z"
 

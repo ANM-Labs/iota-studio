@@ -80,10 +80,10 @@ TEST_CASE("UpdateChecker SemVer parsing, comparison, and HTTPS URL safety") {
   }
 
   SUBCASE("isSafeHttpsUrl validates HTTPS URLs strictly") {
-    CHECK(isSafeHttpsUrl("https://github.com/vorlie/iota-studio/releases/tag/v1.3.2"));
-    CHECK(isSafeHttpsUrl("https://github.com/vorlie/iota-studio/releases/download/v1.3.2/iota_studio.exe"));
+    CHECK(isSafeHttpsUrl("https://github.com/ANM-Labs/iota-studio/releases/tag/v1.3.2"));
+    CHECK(isSafeHttpsUrl("https://github.com/ANM-Labs/iota-studio/releases/download/v1.3.2/iota_studio.exe"));
 
-    CHECK_FALSE(isSafeHttpsUrl("http://github.com/vorlie/iota-studio/releases"));
+    CHECK_FALSE(isSafeHttpsUrl("http://github.com/ANM-Labs/iota-studio/releases"));
     CHECK_FALSE(isSafeHttpsUrl("file:///C:/Windows/System32/cmd.exe"));
     CHECK_FALSE(isSafeHttpsUrl("javascript:alert(1)"));
     CHECK_FALSE(isSafeHttpsUrl("https://"));
@@ -99,7 +99,7 @@ TEST_CASE("parseGitHubReleaseJson extracts release metadata, assets, and update 
   const char* kNewerPayload = R"({
     "tag_name": "v1.4.0",
     "name": "Iota Studio v1.4.0",
-    "html_url": "https://github.com/vorlie/iota-studio/releases/tag/v1.4.0",
+    "html_url": "https://github.com/ANM-Labs/iota-studio/releases/tag/v1.4.0",
     "published_at": "2026-12-01T10:15:30Z",
     "prerelease": false,
     "draft": false,
@@ -108,12 +108,12 @@ TEST_CASE("parseGitHubReleaseJson extracts release metadata, assets, and update 
       {
         "name": "source-archive.zip",
         "size": 102400,
-        "browser_download_url": "https://github.com/vorlie/iota-studio/releases/download/v1.4.0/source-archive.zip"
+        "browser_download_url": "https://github.com/ANM-Labs/iota-studio/releases/download/v1.4.0/source-archive.zip"
       },
       {
         "name": "iota_studio.exe",
         "size": 2512000,
-        "browser_download_url": "https://github.com/vorlie/iota-studio/releases/download/v1.4.0/iota_studio.exe"
+        "browser_download_url": "https://github.com/ANM-Labs/iota-studio/releases/download/v1.4.0/iota_studio.exe"
       }
     ]
   })";
@@ -127,14 +127,14 @@ TEST_CASE("parseGitHubReleaseJson extracts release metadata, assets, and update 
     CHECK(rel->tagName == "v1.4.0");
     CHECK(rel->version == "1.4.0");
     CHECK(rel->title == "Iota Studio v1.4.0");
-    CHECK(rel->htmlUrl == "https://github.com/vorlie/iota-studio/releases/tag/v1.4.0");
+    CHECK(rel->htmlUrl == "https://github.com/ANM-Labs/iota-studio/releases/tag/v1.4.0");
     CHECK(rel->publishedAt == "2026-12-01T10:15:30Z");
     CHECK(rel->releaseNotes.find("Improved update workflow") != std::string::npos);
 #ifdef _WIN32
     CHECK(rel->assetName == "iota_studio.exe");
     CHECK(rel->assetSizeBytes == 2512000u);
     CHECK(rel->assetDownloadUrl ==
-          "https://github.com/vorlie/iota-studio/releases/download/v1.4.0/iota_studio.exe");
+          "https://github.com/ANM-Labs/iota-studio/releases/download/v1.4.0/iota_studio.exe");
 #else
     CHECK(rel->assetName == "source-archive.zip");
     CHECK(rel->assetSizeBytes == 102400u);
@@ -188,7 +188,7 @@ TEST_CASE("parseGitHubReleaseJson extracts release metadata, assets, and update 
     const char* kMultiAssetPayload = R"({
       "tag_name": "v1.7.0",
       "name": "Iota Studio v1.7.0",
-      "html_url": "https://github.com/vorlie/iota-studio/releases/tag/v1.7.0",
+      "html_url": "https://github.com/ANM-Labs/iota-studio/releases/tag/v1.7.0",
       "published_at": "2026-11-24T18:00:00Z",
       "prerelease": false,
       "draft": false,
@@ -197,22 +197,22 @@ TEST_CASE("parseGitHubReleaseJson extracts release metadata, assets, and update 
         {
           "name": "IotaStudio-MCP-Setup-1.7.0.exe",
           "size": 3600000,
-          "browser_download_url": "https://github.com/vorlie/iota-studio/releases/download/v1.7.0/IotaStudio-MCP-Setup-1.7.0.exe"
+          "browser_download_url": "https://github.com/ANM-Labs/iota-studio/releases/download/v1.7.0/IotaStudio-MCP-Setup-1.7.0.exe"
         },
         {
           "name": "IotaStudio-Setup-1.7.0.exe",
           "size": 3500000,
-          "browser_download_url": "https://github.com/vorlie/iota-studio/releases/download/v1.7.0/IotaStudio-Setup-1.7.0.exe"
+          "browser_download_url": "https://github.com/ANM-Labs/iota-studio/releases/download/v1.7.0/IotaStudio-Setup-1.7.0.exe"
         },
         {
           "name": "IotaStudio-MCP-1.7.0-x86_64.AppImage",
           "size": 4100000,
-          "browser_download_url": "https://github.com/vorlie/iota-studio/releases/download/v1.7.0/IotaStudio-MCP-1.7.0-x86_64.AppImage"
+          "browser_download_url": "https://github.com/ANM-Labs/iota-studio/releases/download/v1.7.0/IotaStudio-MCP-1.7.0-x86_64.AppImage"
         },
         {
           "name": "IotaStudio-1.7.0-x86_64.AppImage",
           "size": 4000000,
-          "browser_download_url": "https://github.com/vorlie/iota-studio/releases/download/v1.7.0/IotaStudio-1.7.0-x86_64.AppImage"
+          "browser_download_url": "https://github.com/ANM-Labs/iota-studio/releases/download/v1.7.0/IotaStudio-1.7.0-x86_64.AppImage"
         }
       ]
     })";

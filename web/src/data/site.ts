@@ -3,14 +3,14 @@ export const SITE = {
   tagline: 'Cross-Platform Audio-Reactive Visualizer Studio',
   description:
     'Native C++20 studio, OpenGL 4.5 / GLES 3.0 / WebGL2 engine for designing, previewing, and exporting audio-reactive music visualizers on Windows, Linux, Android, and WebAssembly.',
-  repoOwner: 'vorlie',
+  repoOwner: 'ANM-Labs',
   repoName: 'iota-studio',
-  repoUrl: 'https://github.com/vorlie/iota-studio',
-  releasesUrl: 'https://github.com/vorlie/iota-studio/releases',
-  issuesUrl: 'https://github.com/vorlie/iota-studio/issues',
-  apiLatestUrl: 'https://api.github.com/repos/vorlie/iota-studio/releases/latest',
+  repoUrl: 'https://github.com/ANM-Labs/iota-studio',
+  releasesUrl: 'https://github.com/ANM-Labs/iota-studio/releases',
+  issuesUrl: 'https://github.com/ANM-Labs/iota-studio/issues',
+  apiLatestUrl: 'https://api.github.com/repos/ANM-Labs/iota-studio/releases/latest',
   templatesCatalogUrl: 'https://vorlie.github.io/iota-studio-templates/index.json',
-  templatesRepoUrl: 'https://github.com/vorlie/iota-studio-templates',
+  templatesRepoUrl: 'https://github.com/ANM-Labs/iota-studio-templates',
   fallbackVersion: '2.8.0',
 };
 

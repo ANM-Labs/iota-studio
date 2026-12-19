@@ -17,7 +17,7 @@
     </p>
   </description>
   <launchable type="desktop-id">io.github.vorlie.iota_studio.desktop</launchable>
-  <url type="homepage">https://github.com/vorlie/iota-studio</url>
+  <url type="homepage">https://github.com/ANM-Labs/iota-studio</url>
   <developer id="io.github.vorlie">
     <name>Vorlie</name>
   </developer>

@@ -9,11 +9,11 @@
 </p>
 
 <p align="center">
-  <a href="https://vorlie.github.io/iota-studio/">Website</a> ·
-  <a href="https://vorlie.github.io/iota-studio/studio/"><strong>Launch Web Studio</strong></a> ·
-  <a href="https://github.com/vorlie/iota-studio/releases/latest">Downloads</a> ·
-  <a href="https://vorlie.github.io/iota-studio/docs/">Documentation</a> ·
-  <a href="https://vorlie.github.io/iota-studio/palette/">Palette Manager</a>
+  <a href="https://anm-labs.github.io/iota-studio/">Website</a> ·
+  <a href="https://anm-labs.github.io/iota-studio/studio/"><strong>Launch Web Studio</strong></a> ·
+  <a href="https://github.com/ANM-Labs/iota-studio/releases/latest">Downloads</a> ·
+  <a href="https://anm-labs.github.io/iota-studio/docs/">Documentation</a> ·
+  <a href="https://anm-labs.github.io/iota-studio/palette/">Palette Manager</a>
 </p>
 
 > [!WARNING]
@@ -21,14 +21,14 @@
 
 ## What to Expect
 
-Iota Studio is built as an **After Effects–style compositing and motion-design studio** for audio-reactive visuals—not a one-tap mobile visualizer or an Avee Player successor. There is an intentional learning curve: complex looks are crafted by combining layers, offscreen sub-compositions, `Sound Keys` frequency bands, built-in effects (`Twitch`, `Shake`, `Blur`, `RGB Split`), timeline keyframes, and optional GLSL `@param` shaders. If you are new to this workflow, start with the bundled **Project Templates**, press `F1` inside Studio for searchable built-in docs, or read the [Online Documentation](https://vorlie.github.io/iota-studio/docs/).
+Iota Studio is built as an **After Effects–style compositing and motion-design studio** for audio-reactive visuals—not a one-tap mobile visualizer or an Avee Player successor. There is an intentional learning curve: complex looks are crafted by combining layers, offscreen sub-compositions, `Sound Keys` frequency bands, built-in effects (`Twitch`, `Shake`, `Blur`, `RGB Split`), timeline keyframes, and optional GLSL `@param` shaders. If you are new to this workflow, start with the bundled **Project Templates**, press `F1` inside Studio for searchable built-in docs, or read the [Online Documentation](https://anm-labs.github.io/iota-studio/docs/).
 
 ## Highlights
 
 - **HDR16F Rendering, Physical Bloom & Tonemapping** — 16-bit half-float compositing (`RGBA16F`), 6-mip Jimenez/Karis bloom pyramid with anamorphic stretch, and `ACES` / `AgX` / `PBRNeutral` / `Reinhard` tonemapping.
 - **Frame-Rate-Independent Audio DSP & SoundKeys** — `Waveform`, `kissfft` Spectrum, and direct DFT (`Spectrum2`) with AGC, IEC A-weighting, beat detection, 64-frame history rings, curve splines, and 3 interactive SoundKeys frequency bands (`R1`–`R3`).
 - **3D GPU Particle Engine & Camera Shake** — Up to 50,000 particles with 8 emitter shapes (including `LayerMask`), 3D curl turbulence, force fields, Aux sub-particles, Depth-of-Field bokeh, and 4-axis `S_Shake`-grade camera shake with RGB splitting.
-- **Custom GLSL 450 Shaders** — Live Shader Editor with `u_time`, `u_beat`, `u_soundKeys`, secondary inputs (`TargetImage1..3` → `u_texture1..3`), live 256×2 `R32F` FFT (`u_spectrumTex`), ping-pong temporal feedback (`u_prevFrame`), canvas-below Post-FX (`composition:0`), 21 built-in `@param` presets, and the companion [Web GLSL Palette Manager](https://vorlie.github.io/iota-studio/palette/).
+- **Custom GLSL 450 Shaders** — Live Shader Editor with `u_time`, `u_beat`, `u_soundKeys`, secondary inputs (`TargetImage1..3` → `u_texture1..3`), live 256×2 `R32F` FFT (`u_spectrumTex`), ping-pong temporal feedback (`u_prevFrame`), canvas-below Post-FX (`composition:0`), 21 built-in `@param` presets, and the companion [Web GLSL Palette Manager](https://anm-labs.github.io/iota-studio/palette/).
 - **AE-Style Multi-Composition Architecture & Timeline** — Project panel with independently addressable compositions (stable IDs, per-comp resolution & FPS, safe deletion, nested `comp:<id>` pre-comps with cycle protection, viewport composition lock, and selectable export output composition), plus top-frontmost Timeline tabs, Work Area (`B`/`N`), Markers (`M`), Solo/Lock/Shy switches, Modes/Switches (`F4`), and typed cubic-bezier keyframes (`K` + Value/Speed Graph Editor).
 - **AE Rigging, Inline Effect Controls & 16 Blend Modes** — `Null` layers, cycle-safe layer Parenting (`parentId`), inline Track Mattes (`Alpha`/`Luma` + inverted), 10 programmable blend modes (`Multiply`, `Overlay`, `SoftLight`, `HardLight`, `ColorDodge`, `Difference`, `Exclusion`, `Subtract`, `Lighten`, `Darken`), and AE-style **Effect Controls** stacks directly on both **Layers** (`Element::effects`) and **Compositions** (`Composition::effects`).
 - **Native FFmpeg Video Layers & Analytic 2D Vector Shapes** — Hardware-accelerated planar YUV video playback (`Video`) and analytic SDF vector primitives (`Shape` with gradients, aligned strokes, Trim Paths & dashes) alongside unified layer masking.
@@ -36,16 +36,16 @@ Iota Studio is built as an **After Effects–style compositing and motion-design
 - **Docking Workspace & Project Tools** — Project & Asset Browser with virtual bins, Pre-Compose (`Ctrl+Shift+C`), Project Templates, snapshot Undo/Redo, searchable `F1` Docs, and `.iota` / `.viz` / `.json` portability.
 - **Hardware GPU Video Export (Desktop & Android)** — Deterministic fixed-timestep MP4 rendering (H.264/H.265 + AAC) of any selected composition via FFmpeg (`NVIDIA NVENC`, `Linux VA-API`, `AMD AMF`, `Intel Quick Sync`, or CPU `x264`/`x265`) on desktop and zero-copy `MediaCodec` GPU encoding on Android.
 - **Android App (ARM64, Android 8+)** — Native OpenGL ES 3.00 renderer with Jetpack Compose UI, switchable **Overlay (Rail)** and **Bottom Drawer** portrait phone layouts + tablet side panel, unified Composition → Layers tree, `AudioProvider` / `SoundKeys` editing, progressive audio streaming, and offline MP4 export (`apps/android/`).
-- **Browser Web Studio & Opt-In MCP Bridge** — Run Studio live at [vorlie.github.io/iota-studio/studio](https://vorlie.github.io/iota-studio/studio/) with `AudioContext` decoding and IndexedDB persistence, or enable `IOTA_BUILD_MCP=ON` for full AI co-creation via `iota_mcp` (including multi-comp nesting, inline effects, rigging, and target-comp rendering — see [docs/MCP.md](docs/MCP.md)).
+- **Browser Web Studio & Opt-In MCP Bridge** — Run Studio live at [anm-labs.github.io/iota-studio/studio](https://anm-labs.github.io/iota-studio/studio/) with `AudioContext` decoding and IndexedDB persistence, or enable `IOTA_BUILD_MCP=ON` for full AI co-creation via `iota_mcp` (including multi-comp nesting, inline effects, rigging, and target-comp rendering — see [docs/MCP.md](docs/MCP.md)).
 
 ## Try or Download
 
-- **Browser (No install):** Launch [Iota Studio Web Edition](https://vorlie.github.io/iota-studio/studio/) in any WebGL2 browser (drag & drop audio, `.iota`/`.viz` projects, images, fonts, or `.glsl` files; offline MP4 export requires desktop or Android).
-- **Windows x64 & Linux x86_64:** Grab the latest Inno Setup `.exe` installer, portable `.AppImage`, or `.tar.gz` from [GitHub Releases](https://github.com/vorlie/iota-studio/releases/latest) or the [Download page](https://vorlie.github.io/iota-studio/download/).
-- **Android 8+ (ARM64):** Download the signed `IotaStudio-v*-android-arm64.apk` from [GitHub Releases](https://github.com/vorlie/iota-studio/releases/latest) or the **Android (ARM64)** tab on the [Download page](https://vorlie.github.io/iota-studio/download/).
+- **Browser (No install):** Launch [Iota Studio Web Edition](https://anm-labs.github.io/iota-studio/studio/) in any WebGL2 browser (drag & drop audio, `.iota`/`.viz` projects, images, fonts, or `.glsl` files; offline MP4 export requires desktop or Android).
+- **Windows x64 & Linux x86_64:** Grab the latest Inno Setup `.exe` installer, portable `.AppImage`, or `.tar.gz` from [GitHub Releases](https://github.com/ANM-Labs/iota-studio/releases/latest) or the [Download page](https://anm-labs.github.io/iota-studio/download/).
+- **Android 8+ (ARM64):** Download the signed `IotaStudio-v*-android-arm64.apk` from [GitHub Releases](https://github.com/ANM-Labs/iota-studio/releases/latest) or the **Android (ARM64)** tab on the [Download page](https://anm-labs.github.io/iota-studio/download/).
 - **Arch Linux:** Build cleanly using [packaging/arch/PKGBUILD](packaging/arch/PKGBUILD):
   ```bash
-  git clone https://github.com/vorlie/iota-studio.git
+  git clone https://github.com/ANM-Labs/iota-studio.git
   cd iota-studio/packaging/arch && makepkg -si
   ```
 
@@ -60,11 +60,11 @@ Iota Studio is built as an **After Effects–style compositing and motion-design
 | **Storage** | 100 MB available space | 500 MB+ SSD space (plus room for assets & exported MP4s) |
 | **Video Export** | Optional `ffmpeg` / `ffprobe` on `PATH` | `ffmpeg` / `ffprobe` on `PATH` with VA-API, NVENC, AMF, or QSV |
 
-> **WebGL2 Browser Fallback:** Older integrated GPUs capped at OpenGL 4.0–4.3 (e.g., Intel HD 4000) cannot create a desktop OpenGL 4.5 Core context; run [Iota Studio Web Edition](https://vorlie.github.io/iota-studio/studio/) in Chrome, Firefox, Edge, or Safari instead.
+> **WebGL2 Browser Fallback:** Older integrated GPUs capped at OpenGL 4.0–4.3 (e.g., Intel HD 4000) cannot create a desktop OpenGL 4.5 Core context; run [Iota Studio Web Edition](https://anm-labs.github.io/iota-studio/studio/) in Chrome, Firefox, Edge, or Safari instead.
 
 ## Quick Start (Build from Source)
 
-See the [Building & Architecture Guide](https://vorlie.github.io/iota-studio/docs/building/) for prerequisites, system requirements, unit tests, and packaging scripts.
+See the [Building & Architecture Guide](https://anm-labs.github.io/iota-studio/docs/building/) for prerequisites, system requirements, unit tests, and packaging scripts.
 
 **Windows x64 (PowerShell + VS 2022):**
 ```powershell
@@ -105,6 +105,6 @@ cd apps/android
 
 ## Documentation & License
 
-- [Online Documentation Hub](https://vorlie.github.io/iota-studio/docs/) — Elements & 26 MVar modes, Custom GLSL Shaders, Linux/Wayland notes, Building & Architecture, Contributing guide, and [MCP Reference](docs/MCP.md)
+- [Online Documentation Hub](https://anm-labs.github.io/iota-studio/docs/) — Elements & 26 MVar modes, Custom GLSL Shaders, Linux/Wayland notes, Building & Architecture, Contributing guide, and [MCP Reference](docs/MCP.md)
 - **Contributing & Codebase Docs:** See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for dev workflow, architecture, and extension recipes
 - Licensed under **GPL-3.0-or-later** — see [LICENSE](LICENSE).
