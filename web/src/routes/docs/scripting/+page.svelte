@@ -73,7 +73,7 @@ void main() {
 }`;
 </script>
 
-<Seo title="Lua 5.4 Scripting — Iota Studio Docs" />
+<Seo title="Lua 5.4 Scripting - Iota Studio Docs" />
 
 <DocsShell>
 <header>

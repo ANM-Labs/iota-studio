@@ -13,7 +13,7 @@ const toolGroups = [
 ];
 </script>
 
-<Seo title="MCP & Live Studio Bridge — Iota Studio Docs" />
+<Seo title="MCP & Live Studio Bridge - Iota Studio Docs" />
 
 <DocsShell>
 <header>
@@ -27,7 +27,7 @@ const toolGroups = [
   <section class="space-y-3">
     <h2 class="text-xl font-semibold text-[var(--ink)]">Automatic Working-Copy Protection</h2>
     <p class="text-sm leading-relaxed text-[var(--ink-secondary)]">
-      When you enable <strong>MCP → Enable Live Studio Bridge</strong> with a project open, Studio immediately writes a sibling working copy (<code class="font-mono text-[var(--accent)]">&lt;name&gt;.mcp.iota</code>) and switches to it before listening—so your original <code class="font-mono">.iota</code> / <code class="font-mono">.viz</code> files are never overwritten by agent mutations. Every edit pushes directly onto Studio's Undo/Redo stack.
+      When you enable <strong>MCP → Enable Live Studio Bridge</strong> with a project open, Studio immediately writes a sibling working copy (<code class="font-mono text-[var(--accent)]">&lt;name&gt;.mcp.iota</code>) and switches to it before listening - so your original <code class="font-mono">.iota</code> / <code class="font-mono">.viz</code> files are never overwritten by agent mutations. Every edit pushes directly onto Studio's Undo/Redo stack.
     </p>
   </section>
 

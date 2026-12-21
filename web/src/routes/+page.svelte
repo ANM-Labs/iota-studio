@@ -41,7 +41,7 @@
 	];
 </script>
 
-<Seo title="{SITE.name} — {SITE.tagline}" description={SITE.description} />
+<Seo title="{SITE.name} - {SITE.tagline}" description={SITE.description} />
 
 <div class="space-y-6">
 	<!-- 00 / Editorial Hero -->
@@ -63,7 +63,7 @@
 				<h1 class="font-[var(--font-display)] text-5xl font-bold tracking-tight text-[var(--ink)] sm:text-6xl">
 					Iota Studio<span class="text-[var(--accent)]">.</span>
 				</h1>
-				<p class="mt-2 font-[var(--font-serif)] text-2xl italic text-[var(--ink-muted)] sm:text-3xl">
+				<p class="mt-3 font-[var(--font-mono)] text-sm text-[var(--ink-muted)] sm:text-base">
 					audio-reactive visualizers, engineered natively.
 				</p>
 

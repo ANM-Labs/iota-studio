@@ -73,7 +73,7 @@
 </script>
 
 <Seo
-	title="Download — {SITE.name}"
+	title="Download - {SITE.name}"
 	description="Download Iota Studio for Windows (x64), Linux (x86_64), and Android (ARM64), or launch the WebAssembly edition."
 />
 

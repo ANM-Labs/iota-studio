@@ -41,7 +41,7 @@ const easingModes = [
       <div class="rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] p-5">
         <h3 class="text-sm font-semibold text-[var(--accent)]">Live Evaluated Cyan Fields</h3>
         <p class="mt-2 text-sm text-[var(--ink-secondary)]">
-          Armed controls display live evaluated values in cyan and automatically update or insert a keyframe when edited—preserving
+          Armed controls display live evaluated values in cyan and automatically update or insert a keyframe when edited - preserving
           existing easing when modifying an existing key. Use <code class="text-[var(--accent)]">&lt; ◆ &gt;</code> to jump between keys or toggle at the playhead.
         </p>
       </div>

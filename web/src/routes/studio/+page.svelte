@@ -299,7 +299,7 @@
 </script>
 
 <Seo
-	title="Web Studio — {SITE.name}"
+	title="Web Studio - {SITE.name}"
 	description="Run the full Iota Studio C++20 / OpenGL audio-reactive visualizer editor directly in your browser via WebAssembly and WebGL2."
 />
 

@@ -145,7 +145,7 @@ const vec3 VIOLET = vec3(0.5600, 0.1100, -0.1750);`;
 </script>
 
 <Seo
-	title="GLSL Palette Manager — {SITE.name}"
+	title="GLSL Palette Manager - {SITE.name}"
 	description="Paste const vec3 declarations, tweak colors in OKLab, linear RGB, or sRGB, and copy formatted GLSL back into Iota Studio."
 />
 

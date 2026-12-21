@@ -110,12 +110,12 @@
 			ctx.stroke();
 
 			ctx.fillStyle = '#f4f4f6';
-			ctx.font = `700 ${Math.round(baseR * 0.42)}px "Bricolage Grotesque", system-ui, sans-serif`;
+			ctx.font = `700 ${Math.round(baseR * 0.42)}px "Geist", system-ui, sans-serif`;
 			ctx.textAlign = 'center';
 			ctx.textBaseline = 'middle';
 			ctx.fillText('IOTA', 0, -baseR * 0.04);
 			ctx.fillStyle = 'rgba(103, 232, 249, 0.9)';
-			ctx.font = `500 ${Math.round(baseR * 0.14)}px "JetBrains Mono", ui-monospace, monospace`;
+			ctx.font = `500 ${Math.round(baseR * 0.14)}px "Geist Mono", ui-monospace, monospace`;
 			ctx.fillText('STUDIO', 0, baseR * 0.25);
 			ctx.restore();
 		};

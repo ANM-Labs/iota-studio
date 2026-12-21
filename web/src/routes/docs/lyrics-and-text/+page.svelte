@@ -72,7 +72,7 @@ lines:
     <h1 class="mt-2 text-3xl font-bold tracking-tight text-[var(--ink)]">Lyrics, Text Tokens &amp; Resource URIs</h1>
     <p class="mt-3 text-[var(--ink-secondary)]">
       Iota Studio renders Unicode, CJK, and RTL typography via Windows DirectWrite / Linux FreeType+HarfBuzz into a
-      dynamic 2048×2048 GPU glyph atlas—powering both live metadata <strong class="text-[var(--ink)]">Text</strong> layers and
+      dynamic 2048×2048 GPU glyph atlas - powering both live metadata <strong class="text-[var(--ink)]">Text</strong> layers and
       the dedicated synced <strong class="text-[var(--ink)]">Lyrics</strong> layer.
     </p>
   </div>
@@ -130,7 +130,7 @@ lines:
       </table>
     </div>
     <p class="text-xs text-[var(--ink-muted)]">
-      Every preset is a starting point—you can freely mix any <code class="text-[var(--ink)]">enterStyle</code>,
+      Every preset is a starting point - you can freely mix any <code class="text-[var(--ink)]">enterStyle</code>,
       <code class="text-[var(--ink)]">exitStyle</code>, <code class="text-[var(--ink)]">layoutMode</code>,
       <code class="text-[var(--ink)]">motionEasing</code>, and <code class="text-[var(--ink)]">syncOffsetMs</code> afterward.
     </p>
@@ -143,7 +143,7 @@ lines:
       <code class="text-[var(--accent)]">typewriterReveal</code> (<code class="text-[var(--ink)]">0.0..1.0</code>, natively keyframeable)
       and <code class="text-[var(--accent)]">typewriterCursor</code> (<code class="text-[var(--ink)]">None</code>, <code class="text-[var(--ink)]">Bar |</code>,
       <code class="text-[var(--ink)]">Underscore _</code>, <code class="text-[var(--ink)]">Block ▌</code>). Slicing runs strictly on
-      UTF-8 codepoint boundaries after live token expansion—so Japanese, Korean, and emoji characters are never clipped mid-glyph.
+      UTF-8 codepoint boundaries after live token expansion - so Japanese, Korean, and emoji characters are never clipped mid-glyph.
     </div>
   </section>
 

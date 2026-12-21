@@ -36,7 +36,7 @@ void main() {
 }`;
 </script>
 
-<Seo title="Custom GLSL 450 Shaders — Iota Studio Docs" />
+<Seo title="Custom GLSL 450 Shaders - Iota Studio Docs" />
 
 <DocsShell>
 <header>
@@ -68,7 +68,7 @@ void main() {
   <section class="space-y-3">
     <h2 class="text-xl font-semibold text-[var(--ink)]">Canvas-Below Post-FX (<code class="font-mono text-[var(--accent)]">composition:0</code>)</h2>
     <p class="text-sm leading-relaxed text-[var(--ink-secondary)]">
-      Set <code class="font-mono text-[var(--accent)]">TargetImage</code> to <code class="font-mono text-[var(--accent)]">composition:0</code> inside a composition to snapshot everything drawn below the <code class="font-mono">CustomShader</code> layer into <code class="font-mono">u_texture</code>—ideal for chromatic aberration, CRT scanlines, shockwaves, and film grain.
+      Set <code class="font-mono text-[var(--accent)]">TargetImage</code> to <code class="font-mono text-[var(--accent)]">composition:0</code> inside a composition to snapshot everything drawn below the <code class="font-mono">CustomShader</code> layer into <code class="font-mono">u_texture</code> - ideal for chromatic aberration, CRT scanlines, shockwaves, and film grain.
     </p>
     <p class="text-xs leading-relaxed text-[var(--ink-muted)]">
       Legacy shaders without a <code class="font-mono">#version</code> directive (or using GLSL ES / 1.x headers) are automatically upgraded to <code class="font-mono">#version 450 core</code> (mapping <code class="font-mono">varying</code> → <code class="font-mono">in</code>, <code class="font-mono">texture2D</code> → <code class="font-mono">texture</code>, and <code class="font-mono">gl_FragColor</code> → <code class="font-mono">iota_FragColor</code>).

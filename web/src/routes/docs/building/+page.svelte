@@ -45,7 +45,7 @@ const stack = [
 ];
 </script>
 
-<Seo title="Building, Architecture & Requirements — Iota Studio Docs" />
+<Seo title="Building, Architecture & Requirements - Iota Studio Docs" />
 
 <DocsShell>
 <header>

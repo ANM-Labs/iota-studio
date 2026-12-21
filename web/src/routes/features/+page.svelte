@@ -31,7 +31,7 @@
 </script>
 
 <Seo
-	title="Features — {SITE.name}"
+	title="Features - {SITE.name}"
 	description="Explore all 20 visualizer layer types, 26 MVar audio-reactive signal modes, and 15 built-in GLSL 450 shaders."
 />
 

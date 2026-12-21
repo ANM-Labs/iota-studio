@@ -97,7 +97,7 @@
 </script>
 
 <Seo
-	title="Templates — {SITE.name}"
+	title="Templates - {SITE.name}"
 	description="Browse community and starter .iota visualizer templates for desktop or launch straight in Web Studio."
 />
 

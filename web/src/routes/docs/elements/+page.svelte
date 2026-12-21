@@ -4,7 +4,7 @@
 	import { ELEMENTS, MVAR_MODES } from '$lib/data/site';
 </script>
 
-<Seo title="Elements & Audio-Reactive MVars — Iota Studio Docs" />
+<Seo title="Elements & Audio-Reactive MVars - Iota Studio Docs" />
 
 <DocsShell>
 <header>

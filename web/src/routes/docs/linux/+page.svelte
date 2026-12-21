@@ -3,7 +3,7 @@
 	import Seo from '$lib/components/Seo.svelte';
 </script>
 
-<Seo title="Linux & Wayland Guide — Iota Studio Docs" />
+<Seo title="Linux & Wayland Guide - Iota Studio Docs" />
 
 <DocsShell>
 <header>

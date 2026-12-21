@@ -18,7 +18,7 @@ const depFlow = `apps/studio (ImGui + GLFW)   apps/mcp (stdio MCP)   tests/iota_
                        +---------- iota_core --------+`;
 </script>
 
-<Seo title="Contributing & Codebase Guide — Iota Studio Docs" />
+<Seo title="Contributing & Codebase Guide - Iota Studio Docs" />
 
 <DocsShell>
 <header>

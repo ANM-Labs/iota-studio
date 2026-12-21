@@ -7,7 +7,7 @@
 </script>
 
 <Seo
-	title="Documentation — {SITE.name}"
+	title="Documentation - {SITE.name}"
 	description="Complete reference for Iota Studio: Timeline & Keyframes, 20 Elements, 26 MVars, GLSL 450 Shaders, Lua 5.4 Scripting, MCP Bridge, and Linux/Wayland."
 />
 
