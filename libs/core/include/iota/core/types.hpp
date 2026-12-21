@@ -43,6 +43,25 @@ struct Vec3 {
   constexpr Vec3 operator*(float s) const noexcept { return {x * s, y * s, z * s}; }
 };
 
+struct Quat {
+  float x = 0.0f;
+  float y = 0.0f;
+  float z = 0.0f;
+  float w = 1.0f;
+
+  static constexpr Quat identity() noexcept { return {0.0f, 0.0f, 0.0f, 1.0f}; }
+
+  [[nodiscard]] Quat normalized() const noexcept;
+  [[nodiscard]] static float dot(Quat a, Quat b) noexcept {
+    return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+  }
+  [[nodiscard]] static float angleRad(Quat a, Quat b) noexcept;
+  [[nodiscard]] static Quat slerp(Quat a, Quat b, float t) noexcept;
+  [[nodiscard]] static Quat fromEulerYprDeg(float yawDeg, float pitchDeg, float rollDeg) noexcept;
+  [[nodiscard]] Vec3 toEulerYprDeg() const noexcept;
+  [[nodiscard]] Vec3 rotateVec(Vec3 v) const noexcept;
+};
+
 struct RectF {
   float left = 0.0f;
   float top = 0.0f;
@@ -150,6 +169,12 @@ std::vector<std::string_view> splitChar(std::string_view sv, char sep);
 
 std::optional<Vec2> parseF2(std::string_view sv) noexcept;
 std::string formatF2(Vec2 v);
+
+std::optional<Vec3> parseF3(std::string_view sv) noexcept;
+std::string formatF3(Vec3 v);
+
+std::optional<Quat> parseQuat(std::string_view sv) noexcept;
+std::string formatQuat(Quat q);
 
 std::optional<ColorHslaNorm> parseHsla4f(std::string_view sv) noexcept;
 std::string formatHsla4f(ColorHslaNorm c);

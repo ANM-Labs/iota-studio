@@ -85,12 +85,32 @@ int64_t keyframeAsInt(const KeyframeValue& v, int64_t fallback = 0) noexcept {
 
 iota::core::Vec2 keyframeAsVec2(const KeyframeValue& v) noexcept {
   if (const auto* v2 = std::get_if<iota::core::Vec2>(&v)) return *v2;
+  if (const auto* v3 = std::get_if<iota::core::Vec3>(&v)) return {v3->x, v3->y};
   if (const auto* f = std::get_if<float>(&v)) return {*f, *f};
   if (const auto* i = std::get_if<int64_t>(&v)) {
     const float fv = static_cast<float>(*i);
     return {fv, fv};
   }
   return {};
+}
+
+iota::core::Vec3 keyframeAsVec3(const KeyframeValue& v) noexcept {
+  if (const auto* v3 = std::get_if<iota::core::Vec3>(&v)) return *v3;
+  if (const auto* v2 = std::get_if<iota::core::Vec2>(&v)) return {v2->x, v2->y, 0.0f};
+  if (const auto* f = std::get_if<float>(&v)) return {*f, *f, *f};
+  if (const auto* i = std::get_if<int64_t>(&v)) {
+    const float fv = static_cast<float>(*i);
+    return {fv, fv, fv};
+  }
+  return {};
+}
+
+iota::core::Quat keyframeAsQuat(const KeyframeValue& v) noexcept {
+  if (const auto* q = std::get_if<iota::core::Quat>(&v)) return q->normalized();
+  if (const auto* v3 = std::get_if<iota::core::Vec3>(&v)) {
+    return iota::core::Quat::fromEulerYprDeg(v3->x, v3->y, v3->z);
+  }
+  return iota::core::Quat::identity();
 }
 
 iota::core::ColorRgba keyframeAsColorRgba(const KeyframeValue& v) noexcept {
@@ -130,6 +150,10 @@ KeyframeValueType inferTypeFromEntry(const PropertyEntry& entry) noexcept {
     case PropertyTypeTag::Vec2f:
     case PropertyTypeTag::MVarVec2f:
       return KeyframeValueType::Vec2;
+    case PropertyTypeTag::Vec3f:
+      return KeyframeValueType::Vec3;
+    case PropertyTypeTag::Quat:
+      return KeyframeValueType::Quat;
     case PropertyTypeTag::ColorRgb:
     case PropertyTypeTag::ColorRgba:
     case PropertyTypeTag::ColorRgbHl:
@@ -184,6 +208,18 @@ KeyframeValue readValueFromEntry(const PropertyEntry& entry, KeyframeValueType v
         }
       }
       return iota::core::Vec2{};
+    }
+    case KeyframeValueType::Vec3: {
+      if (const auto* s = std::get_if<std::string>(&entry.value)) {
+        if (auto v3 = iota::core::parseF3(*s)) return *v3;
+      }
+      return iota::core::Vec3{};
+    }
+    case KeyframeValueType::Quat: {
+      if (const auto* s = std::get_if<std::string>(&entry.value)) {
+        if (auto q = iota::core::parseQuat(*s)) return q->normalized();
+      }
+      return iota::core::Quat::identity();
     }
     case KeyframeValueType::ColorRgba: {
       if (const auto* i = std::get_if<int64_t>(&entry.value)) {
@@ -266,6 +302,12 @@ void writeEntryFromKeyframeValue(PropertyEntry& entry, const KeyframeValue& val)
     case PropertyTypeTag::Vec2f:
       entry.value = iota::core::formatF2(keyframeAsVec2(val));
       return;
+    case PropertyTypeTag::Vec3f:
+      entry.value = iota::core::formatF3(keyframeAsVec3(val));
+      return;
+    case PropertyTypeTag::Quat:
+      entry.value = iota::core::formatQuat(keyframeAsQuat(val));
+      return;
     case PropertyTypeTag::ColorRgb:
     case PropertyTypeTag::ColorRgba:
     case PropertyTypeTag::ColorRgbHl:
@@ -301,6 +343,10 @@ void writeEntryFromKeyframeValue(PropertyEntry& entry, const KeyframeValue& val)
     entry.value = *i;
   } else if (const auto* v2 = std::get_if<iota::core::Vec2>(&val)) {
     entry.value = iota::core::formatF2(*v2);
+  } else if (const auto* v3 = std::get_if<iota::core::Vec3>(&val)) {
+    entry.value = iota::core::formatF3(*v3);
+  } else if (const auto* q = std::get_if<iota::core::Quat>(&val)) {
+    entry.value = iota::core::formatQuat(q->normalized());
   } else if (const auto* c = std::get_if<iota::core::ColorRgba>(&val)) {
     entry.value = static_cast<int64_t>(c->toArgbInt32());
   } else if (const auto* hs = std::get_if<iota::core::ColorHslaNorm>(&val)) {
@@ -356,6 +402,11 @@ float keyframeScalarOrComponent(const KeyframeTrack& track, int keyIdx, int comp
       const auto v2 = keyframeAsVec2(v);
       return (componentIdx == 1) ? v2.y : v2.x;
     }
+    case KeyframeValueType::Vec3: {
+      const auto v3 = keyframeAsVec3(v);
+      if (componentIdx == 2) return v3.z;
+      return (componentIdx == 1) ? v3.y : v3.x;
+    }
     case KeyframeValueType::Bool:
       return keyframeAsBool(v) ? 1.0f : 0.0f;
     case KeyframeValueType::Float:
@@ -393,6 +444,16 @@ float segmentDistance(const KeyframeTrack& track, int segIdx) noexcept {
       const auto b = keyframeAsVec2(k1.value);
       return std::hypot(b.x - a.x, b.y - a.y);
     }
+    case KeyframeValueType::Vec3: {
+      const auto a = keyframeAsVec3(k0.value);
+      const auto b = keyframeAsVec3(k1.value);
+      const float dx = b.x - a.x;
+      const float dy = b.y - a.y;
+      const float dz = b.z - a.z;
+      return std::sqrt(dx * dx + dy * dy + dz * dz);
+    }
+    case KeyframeValueType::Quat:
+      return iota::core::Quat::angleRad(keyframeAsQuat(k0.value), keyframeAsQuat(k1.value));
     case KeyframeValueType::ColorRgba:
       return colorRgbaDist(keyframeAsColorRgba(k0.value), keyframeAsColorRgba(k1.value));
     case KeyframeValueType::ColorHsla:
@@ -451,6 +512,8 @@ std::string_view keyframeValueTypeToString(KeyframeValueType type) noexcept {
   switch (type) {
     case KeyframeValueType::Int: return "int";
     case KeyframeValueType::Vec2: return "vec2";
+    case KeyframeValueType::Vec3: return "vec3";
+    case KeyframeValueType::Quat: return "quat";
     case KeyframeValueType::ColorRgba: return "colorRgba";
     case KeyframeValueType::ColorHsla: return "colorHsla";
     case KeyframeValueType::Bool: return "bool";
@@ -464,6 +527,8 @@ std::string_view keyframeValueTypeToString(KeyframeValueType type) noexcept {
 KeyframeValueType keyframeValueTypeFromString(std::string_view name) noexcept {
   if (eqCI(name, "int") || eqCI(name, "int64")) return KeyframeValueType::Int;
   if (eqCI(name, "vec2") || eqCI(name, "f2")) return KeyframeValueType::Vec2;
+  if (eqCI(name, "vec3") || eqCI(name, "f3")) return KeyframeValueType::Vec3;
+  if (eqCI(name, "quat") || eqCI(name, "quaternion")) return KeyframeValueType::Quat;
   if (eqCI(name, "colorRgba") || eqCI(name, "rgba") || eqCI(name, "color")) {
     return KeyframeValueType::ColorRgba;
   }
@@ -605,6 +670,8 @@ KeyframeValue evaluateKeyframeTrack(const KeyframeTrack& track, double timeSec) 
     switch (track.valueType) {
       case KeyframeValueType::Int: return int64_t{0};
       case KeyframeValueType::Vec2: return iota::core::Vec2{};
+      case KeyframeValueType::Vec3: return iota::core::Vec3{};
+      case KeyframeValueType::Quat: return iota::core::Quat::identity();
       case KeyframeValueType::ColorRgba: return iota::core::ColorRgba{};
       case KeyframeValueType::ColorHsla: return iota::core::ColorHslaNorm{};
       case KeyframeValueType::Bool: return false;
@@ -660,6 +727,17 @@ KeyframeValue evaluateKeyframeTrack(const KeyframeTrack& track, double timeSec) 
           const auto v1 = keyframeAsVec2(k1.value);
           return iota::core::Vec2{v0.x + (v1.x - v0.x) * e, v0.y + (v1.y - v0.y) * e};
         }
+        if (track.valueType == KeyframeValueType::Vec3) {
+          const auto v0 = keyframeAsVec3(k0.value);
+          const auto v1 = keyframeAsVec3(k1.value);
+          return iota::core::Vec3{
+              v0.x + (v1.x - v0.x) * e,
+              v0.y + (v1.y - v0.y) * e,
+              v0.z + (v1.z - v0.z) * e};
+        }
+        if (track.valueType == KeyframeValueType::Quat) {
+          return iota::core::Quat::slerp(keyframeAsQuat(k0.value), keyframeAsQuat(k1.value), e);
+        }
         if (track.valueType == KeyframeValueType::ColorRgba) {
           return iota::core::ColorRgba::lerp(keyframeAsColorRgba(k0.value), keyframeAsColorRgba(k1.value), e);
         }
@@ -682,6 +760,17 @@ KeyframeValue evaluateKeyframeTrack(const KeyframeTrack& track, double timeSec) 
       const auto v0 = keyframeAsVec2(k0.value);
       const auto v1 = keyframeAsVec2(k1.value);
       return iota::core::Vec2{v0.x + (v1.x - v0.x) * e, v0.y + (v1.y - v0.y) * e};
+    }
+    case KeyframeValueType::Vec3: {
+      const auto v0 = keyframeAsVec3(k0.value);
+      const auto v1 = keyframeAsVec3(k1.value);
+      return iota::core::Vec3{
+          v0.x + (v1.x - v0.x) * e,
+          v0.y + (v1.y - v0.y) * e,
+          v0.z + (v1.z - v0.z) * e};
+    }
+    case KeyframeValueType::Quat: {
+      return iota::core::Quat::slerp(keyframeAsQuat(k0.value), keyframeAsQuat(k1.value), e);
     }
     case KeyframeValueType::ColorRgba: {
       return iota::core::ColorRgba::lerp(keyframeAsColorRgba(k0.value), keyframeAsColorRgba(k1.value), e);
@@ -889,9 +978,12 @@ KeyframeValueType inferKeyframeValueType(
       if (const auto* child = findChildCI(*parent, suffix)) {
         return inferTypeFromEntry(*child);
       }
-      if (eqCI(suffix, "x") || eqCI(suffix, "y")) {
+      if (eqCI(suffix, "x") || eqCI(suffix, "y") || eqCI(suffix, "z")) {
         const auto pType = inferTypeFromEntry(*parent);
-        if (pType == KeyframeValueType::Vec2) {
+        if (pType == KeyframeValueType::Vec2 && !eqCI(suffix, "z")) {
+          return KeyframeValueType::Float;
+        }
+        if (pType == KeyframeValueType::Vec3) {
           return KeyframeValueType::Float;
         }
       }
@@ -919,10 +1011,20 @@ KeyframeValue readPropertyAsKeyframeValue(
         if (outType) *outType = t;
         return readValueFromEntry(*child, t);
       }
-      if (eqCI(suffix, "x") || eqCI(suffix, "y")) {
-        const auto v2 = keyframeAsVec2(readValueFromEntry(*parent, KeyframeValueType::Vec2));
-        if (outType) *outType = KeyframeValueType::Float;
-        return eqCI(suffix, "x") ? v2.x : v2.y;
+      if (eqCI(suffix, "x") || eqCI(suffix, "y") || eqCI(suffix, "z")) {
+        const auto pType = inferTypeFromEntry(*parent);
+        if (pType == KeyframeValueType::Vec3) {
+          const auto v3 = keyframeAsVec3(readValueFromEntry(*parent, KeyframeValueType::Vec3));
+          if (outType) *outType = KeyframeValueType::Float;
+          if (eqCI(suffix, "x")) return v3.x;
+          if (eqCI(suffix, "y")) return v3.y;
+          return v3.z;
+        }
+        if (!eqCI(suffix, "z")) {
+          const auto v2 = keyframeAsVec2(readValueFromEntry(*parent, KeyframeValueType::Vec2));
+          if (outType) *outType = KeyframeValueType::Float;
+          return eqCI(suffix, "x") ? v2.x : v2.y;
+        }
       }
     }
     if (outType) *outType = KeyframeValueType::Float;
@@ -954,29 +1056,39 @@ bool applyKeyframeValueToPropertyBag(
       writeEntryFromKeyframeValue(*child, val);
       return true;
     }
-    if (eqCI(suffix, "x") || eqCI(suffix, "y")) {
+    if (eqCI(suffix, "x") || eqCI(suffix, "y") || eqCI(suffix, "z")) {
       const float f = keyframeAsFloat(val);
       const auto pSpec = parseTypeTag(parent->typeTag);
-      if (pSpec.tag == PropertyTypeTag::MVarVec2f) {
-        auto v2 = keyframeAsVec2(readValueFromEntry(*parent, KeyframeValueType::Vec2));
-        if (eqCI(suffix, "x")) v2.x = f;
-        else v2.y = f;
-        writeEntryFromKeyframeValue(*parent, v2);
+      if (pSpec.tag == PropertyTypeTag::Vec3f) {
+        auto v3 = keyframeAsVec3(readValueFromEntry(*parent, KeyframeValueType::Vec3));
+        if (eqCI(suffix, "x")) v3.x = f;
+        else if (eqCI(suffix, "y")) v3.y = f;
+        else v3.z = f;
+        writeEntryFromKeyframeValue(*parent, v3);
         return true;
       }
-      if (const auto* s = std::get_if<std::string>(&parent->value)) {
-        if (auto v2 = iota::core::parseF2(*s)) {
-          if (eqCI(suffix, "x")) v2->x = f;
-          else v2->y = f;
-          parent->value = iota::core::formatF2(*v2);
+      if (!eqCI(suffix, "z")) {
+        if (pSpec.tag == PropertyTypeTag::MVarVec2f) {
+          auto v2 = keyframeAsVec2(readValueFromEntry(*parent, KeyframeValueType::Vec2));
+          if (eqCI(suffix, "x")) v2.x = f;
+          else v2.y = f;
+          writeEntryFromKeyframeValue(*parent, v2);
           return true;
         }
+        if (const auto* s = std::get_if<std::string>(&parent->value)) {
+          if (auto v2 = iota::core::parseF2(*s)) {
+            if (eqCI(suffix, "x")) v2->x = f;
+            else v2->y = f;
+            parent->value = iota::core::formatF2(*v2);
+            return true;
+          }
+        }
+        iota::core::Vec2 v2{};
+        if (eqCI(suffix, "x")) v2.x = f;
+        else v2.y = f;
+        parent->value = iota::core::formatF2(v2);
+        return true;
       }
-      iota::core::Vec2 v2{};
-      if (eqCI(suffix, "x")) v2.x = f;
-      else v2.y = f;
-      parent->value = iota::core::formatF2(v2);
-      return true;
     }
     return false;
   }

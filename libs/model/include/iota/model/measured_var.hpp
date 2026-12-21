@@ -46,7 +46,9 @@ enum class PropertyTypeTag {
   ProAsset,        // passet <choices...>
   Select,          // sel <choices...>
   Child,           // _child [<choices...>]
-  DynamicGroup     // _dyn
+  DynamicGroup,    // _dyn
+  Vec3f,           // f3 <min> <max>
+  Quat             // quat
 };
 
 struct ParsedTypeSpec {

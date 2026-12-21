@@ -501,6 +501,8 @@ bool isPropertyKeyKeyframeable(const iota::model::PropertyEntry& entry) noexcept
     case PropertyTypeTag::Float:
     case PropertyTypeTag::Int:
     case PropertyTypeTag::Vec2f:
+    case PropertyTypeTag::Vec3f:
+    case PropertyTypeTag::Quat:
     case PropertyTypeTag::MVarFloat:
     case PropertyTypeTag::MVarVec2f:
     case PropertyTypeTag::ColorRgb:
@@ -1817,6 +1819,42 @@ void renderTimelinePanel(iota::model::Project& project,
             if (ImGui::DragFloat2("##iv", arr, 0.005f, lo, hi, "%.2f")) {
               inlineEdited = true;
               newInlineVal = iota::core::Vec2{arr[0], arr[1]};
+            }
+            if (ImGui::IsItemDeactivatedAfterEdit()) {
+              actions.undoSnapshotNeeded = true;
+              actions.editLabel = (hasTrack ? "Keyframe " : "Edit ") + pPath;
+            }
+            break;
+          }
+          case iota::model::KeyframeValueType::Vec3: {
+            iota::core::Vec3 v3{};
+            if (const auto* p = std::get_if<iota::core::Vec3>(&curVal)) v3 = *p;
+            float arr[3] = {v3.x, v3.y, v3.z};
+            const float lo = pSpec.hasBounds ? pSpec.minVal : -50.0f;
+            const float hi = pSpec.hasBounds ? pSpec.maxVal : 50.0f;
+            if (ImGui::DragFloat3("##iv3", arr, 0.02f, lo, hi, "%.2f")) {
+              inlineEdited = true;
+              newInlineVal = iota::core::Vec3{arr[0], arr[1], arr[2]};
+            }
+            if (ImGui::IsItemDeactivatedAfterEdit()) {
+              actions.undoSnapshotNeeded = true;
+              actions.editLabel = (hasTrack ? "Keyframe " : "Edit ") + pPath;
+            }
+            break;
+          }
+          case iota::model::KeyframeValueType::Quat: {
+            iota::core::Quat q = iota::core::Quat::identity();
+            if (const auto* p = std::get_if<iota::core::Quat>(&curVal)) q = p->normalized();
+            const iota::core::Vec3 ypr = q.toEulerYprDeg();
+            float arr[3] = {ypr.x, ypr.y, ypr.z};
+            if (ImGui::DragFloat3("##ivq", arr, 0.25f, -360.0f, 360.0f, "%.0f\xC2\xB0")) {
+              inlineEdited = true;
+              newInlineVal = iota::core::Quat::fromEulerYprDeg(
+                  arr[0], std::clamp(arr[1], -89.9f, 89.9f), arr[2]);
+            }
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+              ImGui::SetTooltip("Yaw / Pitch / Roll (deg)\nSLERP q = (%.3f, %.3f, %.3f, %.3f)",
+                                q.x, q.y, q.z, q.w);
             }
             if (ImGui::IsItemDeactivatedAfterEdit()) {
               actions.undoSnapshotNeeded = true;

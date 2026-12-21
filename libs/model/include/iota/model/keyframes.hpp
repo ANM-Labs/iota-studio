@@ -35,6 +35,8 @@ enum class KeyframeValueType : uint8_t {
   ColorHsla = 4,
   Bool = 5,
   String = 6,
+  Vec3 = 7,
+  Quat = 8,
 };
 
 enum class KeyframeEasing : uint8_t {
@@ -59,7 +61,9 @@ using KeyframeValue = std::variant<
     iota::core::ColorRgba,
     iota::core::ColorHslaNorm,
     bool,
-    std::string>;
+    std::string,
+    iota::core::Vec3,
+    iota::core::Quat>;
 
 struct Keyframe {
   double timeSec = 0.0;

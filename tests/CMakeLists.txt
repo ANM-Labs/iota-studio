@@ -31,6 +31,7 @@ add_executable(iota_tests
   test_discord_presence.cpp
   test_lua_script.cpp
   test_lrc_parser.cpp
+  test_quat_camera.cpp
 )
 
 if(IOTA_ENABLE_VIDEO_EXPORT)

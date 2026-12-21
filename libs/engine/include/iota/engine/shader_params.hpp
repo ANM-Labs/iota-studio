@@ -29,6 +29,8 @@ enum class ShaderParamType {
   Color = 2,
   Int = 3,
   Bool = 4,
+  Vec3 = 5,
+  Quat = 6,
 };
 
 struct ShaderParamSpec {

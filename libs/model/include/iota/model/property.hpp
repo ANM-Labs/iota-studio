@@ -92,6 +92,9 @@ public:
   int getInt(std::string_view key, int fallback = 0) const noexcept;
   float getFloat(std::string_view key, float fallback = 0.0f) const noexcept;
   iota::core::Vec2 getVec2(std::string_view key, iota::core::Vec2 fallback = {}) const noexcept;
+  iota::core::Vec3 getVec3(std::string_view key, iota::core::Vec3 fallback = {}) const noexcept;
+  iota::core::Quat getQuat(std::string_view key,
+                           iota::core::Quat fallback = iota::core::Quat::identity()) const noexcept;
   iota::core::ColorRgba getColorArgb(std::string_view key,
                                      iota::core::ColorRgba fallback = {255, 255, 255, 255}) const noexcept;
   iota::core::ColorHslaNorm getColorHsla(std::string_view key,
@@ -109,6 +112,10 @@ public:
   void setFloat(std::string_view key, float val, float minVal = 0.0f, float maxVal = 1.0f,
                 std::string_view group = "0_general");
   void setVec2(std::string_view key, iota::core::Vec2 val, float minVal = 0.0f, float maxVal = 1.0f,
+               std::string_view group = "0_general");
+  void setVec3(std::string_view key, iota::core::Vec3 val, float minVal = -10.0f, float maxVal = 10.0f,
+               std::string_view group = "0_general");
+  void setQuat(std::string_view key, iota::core::Quat val,
                std::string_view group = "0_general");
   void setColorArgb(std::string_view key, iota::core::ColorRgba val,
                     std::string_view typeTag = "crgba", std::string_view group = "1_appearance");

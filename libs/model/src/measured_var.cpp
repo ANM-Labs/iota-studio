@@ -57,6 +57,8 @@ ParsedTypeSpec parseTypeTag(std::string_view typeTag) {
   else if (tok == "ih") spec.tag = PropertyTypeTag::HiddenInt;
   else if (tok == "f") spec.tag = PropertyTypeTag::Float;
   else if (tok == "f2") spec.tag = PropertyTypeTag::Vec2f;
+  else if (tok == "f3") spec.tag = PropertyTypeTag::Vec3f;
+  else if (tok == "quat") spec.tag = PropertyTypeTag::Quat;
   else if (tok == "mvarf") spec.tag = PropertyTypeTag::MVarFloat;
   else if (tok == "mvarf2") spec.tag = PropertyTypeTag::MVarVec2f;
   else if (tok == "crgb") spec.tag = PropertyTypeTag::ColorRgb;
@@ -80,6 +82,7 @@ ParsedTypeSpec parseTypeTag(std::string_view typeTag) {
     case PropertyTypeTag::HiddenInt:
     case PropertyTypeTag::Float:
     case PropertyTypeTag::Vec2f:
+    case PropertyTypeTag::Vec3f:
     case PropertyTypeTag::MVarFloat:
     case PropertyTypeTag::MVarVec2f: {
       float lo = 0.0f, hi = 1.0f;
@@ -115,6 +118,8 @@ std::string_view typeTagToken(PropertyTypeTag tag) noexcept {
     case PropertyTypeTag::HiddenInt: return "ih";
     case PropertyTypeTag::Float: return "f";
     case PropertyTypeTag::Vec2f: return "f2";
+    case PropertyTypeTag::Vec3f: return "f3";
+    case PropertyTypeTag::Quat: return "quat";
     case PropertyTypeTag::MVarFloat: return "mvarf";
     case PropertyTypeTag::MVarVec2f: return "mvarf2";
     case PropertyTypeTag::ColorRgb: return "crgb";

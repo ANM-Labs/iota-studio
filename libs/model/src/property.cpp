@@ -128,6 +128,24 @@ iota::core::Vec2 PropertyBag::getVec2(std::string_view key, iota::core::Vec2 fal
   return fallback;
 }
 
+iota::core::Vec3 PropertyBag::getVec3(std::string_view key, iota::core::Vec3 fallback) const noexcept {
+  const auto* e = find(key);
+  if (!e) return fallback;
+  if (const auto* s = std::get_if<std::string>(&e->value)) {
+    if (auto parsed = iota::core::parseF3(*s)) return *parsed;
+  }
+  return fallback;
+}
+
+iota::core::Quat PropertyBag::getQuat(std::string_view key, iota::core::Quat fallback) const noexcept {
+  const auto* e = find(key);
+  if (!e) return fallback.normalized();
+  if (const auto* s = std::get_if<std::string>(&e->value)) {
+    if (auto parsed = iota::core::parseQuat(*s)) return parsed->normalized();
+  }
+  return fallback.normalized();
+}
+
 iota::core::ColorRgba PropertyBag::getColorArgb(std::string_view key,
                                                   iota::core::ColorRgba fallback) const noexcept {
   const auto* e = find(key);
@@ -233,6 +251,21 @@ void PropertyBag::setVec2(std::string_view key, iota::core::Vec2 val, float minV
   auto& e = getOrAdd(key);
   ensureOrder(e, tag, group);
   e.value = iota::core::formatF2(val);
+}
+
+void PropertyBag::setVec3(std::string_view key, iota::core::Vec3 val, float minVal, float maxVal,
+                          std::string_view group) {
+  const std::string tag = "f3 " + formatFixed2(minVal) + " " + formatFixed2(maxVal);
+  auto& e = getOrAdd(key);
+  ensureOrder(e, tag, group);
+  e.value = iota::core::formatF3(val);
+}
+
+void PropertyBag::setQuat(std::string_view key, iota::core::Quat val,
+                          std::string_view group) {
+  auto& e = getOrAdd(key);
+  ensureOrder(e, "quat", group);
+  e.value = iota::core::formatQuat(val.normalized());
 }
 
 void PropertyBag::setColorArgb(std::string_view key, iota::core::ColorRgba val,

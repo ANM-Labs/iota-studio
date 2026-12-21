@@ -5107,6 +5107,16 @@ struct SceneRenderer::Impl {
             device->setUniformVec2(sh, sp.name, v.x, v.y);
             break;
           }
+          case ShaderParamType::Vec3: {
+            const auto v = p.getVec3(sp.name, {sp.defVal[0], sp.defVal[1], sp.defVal[2]});
+            device->setUniformVec3(sh, sp.name, v.x, v.y, v.z);
+            break;
+          }
+          case ShaderParamType::Quat: {
+            const auto q = p.getQuat(sp.name, {sp.defVal[0], sp.defVal[1], sp.defVal[2], sp.defVal[3]}).normalized();
+            device->setUniformVec4(sh, sp.name, q.x, q.y, q.z, q.w);
+            break;
+          }
           case ShaderParamType::Color: {
             auto toU8 = [](float x) noexcept -> uint8_t {
               return static_cast<uint8_t>(std::clamp(std::lround(x * 255.0f), 0l, 255l));

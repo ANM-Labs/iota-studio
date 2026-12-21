@@ -62,6 +62,19 @@ float keyframeScalarValue(const iota::model::KeyframeTrack& tr, int keyIdx, int 
     case iota::model::KeyframeValueType::Vec2:
       if (const auto* v2 = std::get_if<iota::core::Vec2>(&v)) return (comp == 1) ? v2->y : v2->x;
       return 0.0f;
+    case iota::model::KeyframeValueType::Vec3:
+      if (const auto* v3 = std::get_if<iota::core::Vec3>(&v)) {
+        if (comp == 2) return v3->z;
+        return (comp == 1) ? v3->y : v3->x;
+      }
+      return 0.0f;
+    case iota::model::KeyframeValueType::Quat:
+      if (const auto* q = std::get_if<iota::core::Quat>(&v)) {
+        const auto ypr = q->toEulerYprDeg();
+        if (comp == 2) return ypr.z;
+        return (comp == 1) ? ypr.y : ypr.x;
+      }
+      return 0.0f;
     case iota::model::KeyframeValueType::Bool:
       if (const auto* bv = std::get_if<bool>(&v)) return *bv ? 1.0f : 0.0f;
       return 0.0f;

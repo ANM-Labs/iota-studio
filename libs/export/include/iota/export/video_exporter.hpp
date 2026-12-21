@@ -76,7 +76,7 @@ struct ExportSettings {
   double startSec = 0.0;
   double endSec = 0.0;  // <= startSec uses full audio track duration (or 10s if no track)
   int preRollFrames = 60;
-  bool align16 = true;
+  bool align16 = false;
   bool fxaa = true;
   float visOffsetMs = 0.0f;
   std::string targetCompositionId;  // Empty = project's main composition

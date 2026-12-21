@@ -207,6 +207,70 @@ bool parseVec2Json(const nlohmann::json& v, iota::core::Vec2& out) noexcept {
   return false;
 }
 
+bool parseVec3Json(const nlohmann::json& v, iota::core::Vec3& out) {
+  if (v.is_string()) {
+    if (auto parsed = iota::core::parseF3(v.get<std::string>())) {
+      out = *parsed;
+      return true;
+    }
+    return false;
+  }
+  if (v.is_array() && v.size() >= 3 && v[0].is_number() && v[1].is_number() && v[2].is_number()) {
+    out = {static_cast<float>(v[0].get<double>()),
+           static_cast<float>(v[1].get<double>()),
+           static_cast<float>(v[2].get<double>())};
+    return true;
+  }
+  if (v.is_object() && (v.contains("x") || v.contains("y") || v.contains("z"))) {
+    out = {static_cast<float>(v.value("x", 0.0)),
+           static_cast<float>(v.value("y", 0.0)),
+           static_cast<float>(v.value("z", 0.0))};
+    return true;
+  }
+  return false;
+}
+
+bool parseQuatJson(const nlohmann::json& v, iota::core::Quat& out) {
+  if (v.is_string()) {
+    if (auto parsed = iota::core::parseQuat(v.get<std::string>())) {
+      out = parsed->normalized();
+      return true;
+    }
+    return false;
+  }
+  if (v.is_array() && v.size() >= 4 &&
+      v[0].is_number() && v[1].is_number() && v[2].is_number() && v[3].is_number()) {
+    const float x = static_cast<float>(v[0].get<double>());
+    const float y = static_cast<float>(v[1].get<double>());
+    const float z = static_cast<float>(v[2].get<double>());
+    const float w = static_cast<float>(v[3].get<double>());
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(w)) return false;
+    out = iota::core::Quat{x, y, z, w}.normalized();
+    return true;
+  }
+  if (v.is_object()) {
+    if (v.contains("yaw") || v.contains("pitch") || v.contains("roll")) {
+      const float yaw = static_cast<float>(v.value("yaw", 0.0));
+      const float pitch = static_cast<float>(v.value("pitch", 0.0));
+      const float roll = static_cast<float>(v.value("roll", 0.0));
+      if (!std::isfinite(yaw) || !std::isfinite(pitch) || !std::isfinite(roll)) return false;
+      out = iota::core::Quat::fromEulerYprDeg(yaw, pitch, roll);
+      return true;
+    }
+    if (v.contains("x") && v.contains("y") && v.contains("z") && v.contains("w") &&
+        v["x"].is_number() && v["y"].is_number() && v["z"].is_number() && v["w"].is_number()) {
+      const float x = static_cast<float>(v["x"].get<double>());
+      const float y = static_cast<float>(v["y"].get<double>());
+      const float z = static_cast<float>(v["z"].get<double>());
+      const float w = static_cast<float>(v["w"].get<double>());
+      if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(w)) return false;
+      out = iota::core::Quat{x, y, z, w}.normalized();
+      return true;
+    }
+  }
+  return false;
+}
+
 bool parseMVarJson(const nlohmann::json& v, std::string& outFormatted, std::string& outErr) {
   if (v.is_string()) {
     const std::string s = v.get<std::string>();
@@ -450,6 +514,24 @@ bool parseKeyframeValueJson(const nlohmann::json& jv,
         return false;
       }
       out = vec;
+      return true;
+    }
+    case KeyframeValueType::Vec3: {
+      iota::core::Vec3 vec;
+      if (!parseVec3Json(jv, vec) || !std::isfinite(vec.x) || !std::isfinite(vec.y) || !std::isfinite(vec.z)) {
+        outErr = "Vec3 keyframe expects [x, y, z], {x, y, z}, or \"x y z\" with finite numbers.";
+        return false;
+      }
+      out = vec;
+      return true;
+    }
+    case KeyframeValueType::Quat: {
+      iota::core::Quat q;
+      if (!parseQuatJson(jv, q)) {
+        outErr = "Quat keyframe expects [x, y, z, w], {x, y, z, w}, {yaw, pitch, roll} (deg), or \"x y z w\".";
+        return false;
+      }
+      out = q.normalized();
       return true;
     }
     case KeyframeValueType::ColorRgba: {
@@ -701,6 +783,14 @@ nlohmann::json serializeShaderParamSpecJson(const iota::engine::ShaderParamSpec&
       typeName = "vec2";
       defJson = nlohmann::json::array({sp.defVal[0], sp.defVal[1]});
       break;
+    case ShaderParamType::Vec3:
+      typeName = "vec3";
+      defJson = nlohmann::json::array({sp.defVal[0], sp.defVal[1], sp.defVal[2]});
+      break;
+    case ShaderParamType::Quat:
+      typeName = "quat";
+      defJson = nlohmann::json::array({sp.defVal[0], sp.defVal[1], sp.defVal[2], sp.defVal[3]});
+      break;
     case ShaderParamType::Color:
       typeName = "color";
       defJson = nlohmann::json::array({sp.defVal[0], sp.defVal[1], sp.defVal[2], sp.defVal[3]});
@@ -804,6 +894,31 @@ bool applyPropertyValue(iota::model::ElementType /*ownerType*/,
         vec.y = std::clamp(vec.y, spec.minVal, spec.maxVal);
       }
       entry.value = iota::core::formatF2(vec);
+      return true;
+    }
+
+    case PropertyTypeTag::Vec3f: {
+      iota::core::Vec3 vec;
+      if (!parseVec3Json(val, vec) || !std::isfinite(vec.x) || !std::isfinite(vec.y) || !std::isfinite(vec.z)) {
+        outErr = "Property '" + leafKey + "' expects [x, y, z], {x, y, z}, or \"x y z\" vec3.";
+        return false;
+      }
+      if (spec.hasBounds) {
+        vec.x = std::clamp(vec.x, spec.minVal, spec.maxVal);
+        vec.y = std::clamp(vec.y, spec.minVal, spec.maxVal);
+        vec.z = std::clamp(vec.z, spec.minVal, spec.maxVal);
+      }
+      entry.value = iota::core::formatF3(vec);
+      return true;
+    }
+
+    case PropertyTypeTag::Quat: {
+      iota::core::Quat q;
+      if (!parseQuatJson(val, q)) {
+        outErr = "Property '" + leafKey + "' expects [x, y, z, w], {x, y, z, w}, {yaw, pitch, roll} (deg), or \"x y z w\" quat.";
+        return false;
+      }
+      entry.value = iota::core::formatQuat(q.normalized());
       return true;
     }
 
@@ -1676,6 +1791,7 @@ nlohmann::json listMcpToolDefinitions() {
        {"end_sec", {{"type", "number"}}},
        {"pre_roll_frames", {{"type", "integer"}}},
        {"fxaa", {{"type", "boolean"}}},
+       {"align16", {{"type", "boolean"}, {"description", "Round dimensions up to multiples of 16 (default false = even dimensions, exact 1920x1080)"}}},
        {"composition_index", {{"type", "integer"}, {"description", "Optional composition index to export"}}},
        {"target_composition_id", {{"type", "string"}, {"description", "Optional stable composition ID to export"}}}},
       {"output_path"}));
@@ -2690,7 +2806,7 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
     std::string validatePath = propPath;
     if (const size_t dot = propPath.find('.'); dot != std::string::npos) {
       const std::string suffix = propPath.substr(dot + 1);
-      if (eqCI(suffix, "x") || eqCI(suffix, "y")) {
+      if (eqCI(suffix, "x") || eqCI(suffix, "y") || eqCI(suffix, "z")) {
         validatePath = propPath.substr(0, dot);
       }
     }
@@ -3016,6 +3132,7 @@ nlohmann::json executeMcpTool(IStudioBridgeTarget& target,
     cfg.startSec = std::max(0.0, args.value("start_sec", 0.0));
     cfg.endSec = std::max(0.0, args.value("end_sec", 0.0));
     cfg.preRollFrames = std::clamp(args.value("pre_roll_frames", 30), 0, 240);
+    cfg.align16 = args.value("align16", false);
     cfg.fxaa = args.value("fxaa", true);
     if (args.contains("target_composition_id") && args["target_composition_id"].is_string() &&
         !args["target_composition_id"].get<std::string>().empty()) {

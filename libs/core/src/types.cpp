@@ -168,6 +168,140 @@ ColorHslaNorm ColorHslaNorm::lerp(ColorHslaNorm c0, ColorHslaNorm c1, float t) n
   };
 }
 
+namespace {
+
+constexpr float kPiF = 3.14159265358979323846f;
+constexpr float kDegToRadF = kPiF / 180.0f;
+constexpr float kRadToDegF = 180.0f / kPiF;
+
+Quat quatMul(Quat a, Quat b) noexcept {
+  return {
+      a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+      a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+      a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+      a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+  };
+}
+
+Quat quatAxisAngle(Vec3 axis, float rad) noexcept {
+  const float half = 0.5f * rad;
+  const float s = std::sin(half);
+  return {axis.x * s, axis.y * s, axis.z * s, std::cos(half)};
+}
+
+}  // namespace
+
+Quat Quat::normalized() const noexcept {
+  if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(w)) {
+    return identity();
+  }
+  const float normSq = x * x + y * y + z * z + w * w;
+  if (!(normSq > 1e-12f) || !std::isfinite(normSq)) {
+    return identity();
+  }
+  const float inv = 1.0f / std::sqrt(normSq);
+  return {x * inv, y * inv, z * inv, w * inv};
+}
+
+float Quat::angleRad(Quat a, Quat b) noexcept {
+  const Quat na = a.normalized();
+  const Quat nb = b.normalized();
+  const double d = static_cast<double>(na.x) * nb.x +
+                   static_cast<double>(na.y) * nb.y +
+                   static_cast<double>(na.z) * nb.z +
+                   static_cast<double>(na.w) * nb.w;
+  const double qx = static_cast<double>(na.w) * nb.x - static_cast<double>(na.x) * nb.w -
+                    static_cast<double>(na.y) * nb.z + static_cast<double>(na.z) * nb.y;
+  const double qy = static_cast<double>(na.w) * nb.y + static_cast<double>(na.x) * nb.z -
+                    static_cast<double>(na.y) * nb.w - static_cast<double>(na.z) * nb.x;
+  const double qz = static_cast<double>(na.w) * nb.z - static_cast<double>(na.x) * nb.y +
+                    static_cast<double>(na.y) * nb.x - static_cast<double>(na.z) * nb.w;
+  const double sinHalf = std::sqrt(qx * qx + qy * qy + qz * qz);
+  const double cosHalf = std::abs(d);
+  return static_cast<float>(2.0 * std::atan2(sinHalf, cosHalf));
+}
+
+Quat Quat::slerp(Quat a, Quat b, float t) noexcept {
+  const Quat na = a.normalized();
+  Quat nb = b.normalized();
+  float d = dot(na, nb);
+  if (d < 0.0f) {
+    nb = {-nb.x, -nb.y, -nb.z, -nb.w};
+    d = -d;
+  }
+  const float u = std::clamp(t, 0.0f, 1.0f);
+  if (d > 0.99995f) {
+    const float inv = 1.0f - u;
+    return Quat{
+        inv * na.x + u * nb.x,
+        inv * na.y + u * nb.y,
+        inv * na.z + u * nb.z,
+        inv * na.w + u * nb.w,
+    }.normalized();
+  }
+  const float theta = std::acos(std::clamp(d, -1.0f, 1.0f));
+  const float sinTheta = std::sin(theta);
+  if (std::abs(sinTheta) <= 1e-6f) {
+    const float inv = 1.0f - u;
+    return Quat{
+        inv * na.x + u * nb.x,
+        inv * na.y + u * nb.y,
+        inv * na.z + u * nb.z,
+        inv * na.w + u * nb.w,
+    }.normalized();
+  }
+  const float w0 = std::sin((1.0f - u) * theta) / sinTheta;
+  const float w1 = std::sin(u * theta) / sinTheta;
+  return Quat{
+      w0 * na.x + w1 * nb.x,
+      w0 * na.y + w1 * nb.y,
+      w0 * na.z + w1 * nb.z,
+      w0 * na.w + w1 * nb.w,
+  }.normalized();
+}
+
+Quat Quat::fromEulerYprDeg(float yawDeg, float pitchDeg, float rollDeg) noexcept {
+  const float yawRad = yawDeg * kDegToRadF;
+  const float pitchRad = pitchDeg * kDegToRadF;
+  const float rollRad = rollDeg * kDegToRadF;
+  const Quat qYaw = quatAxisAngle({0.0f, 1.0f, 0.0f}, -yawRad);
+  const Quat qPitch = quatAxisAngle({1.0f, 0.0f, 0.0f}, pitchRad);
+  const Quat qRoll = quatAxisAngle({0.0f, 0.0f, 1.0f}, -rollRad);
+  return quatMul(quatMul(qYaw, qPitch), qRoll).normalized();
+}
+
+Vec3 Quat::rotateVec(Vec3 v) const noexcept {
+  const Quat q = normalized();
+  const Vec3 qv{q.x, q.y, q.z};
+  auto cross = [](Vec3 a, Vec3 b) noexcept -> Vec3 {
+    return {
+        a.y * b.z - a.z * b.y,
+        a.z * b.x - a.x * b.z,
+        a.x * b.y - a.y * b.x,
+    };
+  };
+  const Vec3 t = cross(qv, v) + v * q.w;
+  return v + cross(qv, t) * 2.0f;
+}
+
+Vec3 Quat::toEulerYprDeg() const noexcept {
+  const Quat q = normalized();
+  const Vec3 right = q.rotateVec({1.0f, 0.0f, 0.0f});
+  const Vec3 up = q.rotateVec({0.0f, 1.0f, 0.0f});
+  const Vec3 forward = q.rotateVec({0.0f, 0.0f, -1.0f});
+  const float pitch = std::asin(std::clamp(forward.y, -1.0f, 1.0f));
+  float yaw = 0.0f;
+  float roll = 0.0f;
+  if (std::abs(forward.y) < 0.99999f) {
+    yaw = std::atan2(forward.x, -forward.z);
+    roll = std::atan2(-right.y, up.y);
+  } else {
+    roll = 0.0f;
+    yaw = std::atan2(-right.z, right.x);
+  }
+  return {yaw * kRadToDegF, pitch * kRadToDegF, roll * kRadToDegF};
+}
+
 std::string_view trim(std::string_view sv) noexcept {
   while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t' || sv.front() == '\r' || sv.front() == '\n')) {
     sv.remove_prefix(1);
@@ -253,6 +387,57 @@ std::string formatF2(Vec2 v) {
   appendFixed6(out, v.x);
   out.push_back(' ');
   appendFixed6(out, v.y);
+  return out;
+}
+
+std::optional<Vec3> parseF3(std::string_view sv) noexcept {
+  const std::string_view t0 = nextWhitespaceToken(sv);
+  const std::string_view t1 = nextWhitespaceToken(sv);
+  const std::string_view t2 = nextWhitespaceToken(sv);
+  if (t0.empty() || t1.empty() || t2.empty()) return std::nullopt;
+  auto x = parseFloat(t0);
+  auto y = parseFloat(t1);
+  auto z = parseFloat(t2);
+  if (!x || !y || !z) return std::nullopt;
+  return Vec3{*x, *y, *z};
+}
+
+std::string formatF3(Vec3 v) {
+  std::string out;
+  out.reserve(48);
+  appendFixed6(out, v.x);
+  out.push_back(' ');
+  appendFixed6(out, v.y);
+  out.push_back(' ');
+  appendFixed6(out, v.z);
+  return out;
+}
+
+std::optional<Quat> parseQuat(std::string_view sv) noexcept {
+  const std::string_view t0 = nextWhitespaceToken(sv);
+  const std::string_view t1 = nextWhitespaceToken(sv);
+  const std::string_view t2 = nextWhitespaceToken(sv);
+  const std::string_view t3 = nextWhitespaceToken(sv);
+  if (t0.empty() || t1.empty() || t2.empty() || t3.empty()) return std::nullopt;
+  auto x = parseFloat(t0);
+  auto y = parseFloat(t1);
+  auto z = parseFloat(t2);
+  auto w = parseFloat(t3);
+  if (!x || !y || !z || !w) return std::nullopt;
+  return Quat{*x, *y, *z, *w}.normalized();
+}
+
+std::string formatQuat(Quat q) {
+  const Quat nq = q.normalized();
+  std::string out;
+  out.reserve(64);
+  appendFixed6(out, nq.x);
+  out.push_back(' ');
+  appendFixed6(out, nq.y);
+  out.push_back(' ');
+  appendFixed6(out, nq.z);
+  out.push_back(' ');
+  appendFixed6(out, nq.w);
   return out;
 }
 

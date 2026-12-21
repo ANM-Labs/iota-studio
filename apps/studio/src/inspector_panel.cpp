@@ -677,8 +677,25 @@ bool extractBoolVal(const iota::model::KeyframeValue& val, bool fallback = false
 
 iota::core::Vec2 extractVec2Val(const iota::model::KeyframeValue& val, iota::core::Vec2 fallback = {}) noexcept {
   if (const auto* v2 = std::get_if<iota::core::Vec2>(&val)) return *v2;
+  if (const auto* v3 = std::get_if<iota::core::Vec3>(&val)) return {v3->x, v3->y};
   if (const auto* f = std::get_if<float>(&val)) return {*f, *f};
   return fallback;
+}
+
+iota::core::Vec3 extractVec3Val(const iota::model::KeyframeValue& val, iota::core::Vec3 fallback = {}) noexcept {
+  if (const auto* v3 = std::get_if<iota::core::Vec3>(&val)) return *v3;
+  if (const auto* v2 = std::get_if<iota::core::Vec2>(&val)) return {v2->x, v2->y, 0.0f};
+  if (const auto* f = std::get_if<float>(&val)) return {*f, *f, *f};
+  return fallback;
+}
+
+iota::core::Quat extractQuatVal(const iota::model::KeyframeValue& val,
+                                iota::core::Quat fallback = iota::core::Quat::identity()) noexcept {
+  if (const auto* q = std::get_if<iota::core::Quat>(&val)) return q->normalized();
+  if (const auto* v3 = std::get_if<iota::core::Vec3>(&val)) {
+    return iota::core::Quat::fromEulerYprDeg(v3->x, v3->y, v3->z);
+  }
+  return fallback.normalized();
 }
 
 void renderPropertyEntry(iota::model::ElementType ownerType,
@@ -943,6 +960,104 @@ void renderPropertyEntry(iota::model::ElementType ownerType,
       ImGui::SameLine();
       drawStopwatchAndKeyNav(propPath, displayLabel, iota::core::Vec2{arr[0], arr[1]},
                              iota::model::KeyframeValueType::Vec2, actions);
+      break;
+    }
+
+    case PropertyTypeTag::Vec3f: {
+      std::string* sv = std::get_if<std::string>(&entry.value);
+      iota::core::Vec3 vec = sv ? iota::core::parseF3(*sv).value_or(iota::core::Vec3{}) : iota::core::Vec3{};
+      const float lo = spec.hasBounds ? spec.minVal : -50.0f;
+      const float hi = spec.hasBounds ? spec.maxVal : 50.0f;
+      const auto* tr = findArmedTrack(propPath, actions);
+      const bool armed = (tr != nullptr);
+      if (armed) {
+        vec = extractVec3Val(iota::model::evaluateKeyframeTrack(*tr, actions.currentLocalTimeSec), vec);
+      }
+      ImGui::TableNextRow();
+      drawTableLabelCell(ownerType, key, entry.hint, &spec, actions, depth, armed, false, false, propPath);
+      ImGui::TableSetColumnIndex(1);
+      ImGui::SetNextItemWidth(std::max(40.0f, ImGui::GetContentRegionAvail().x - calcStopwatchControlsWidth(armed)));
+      float arr[3] = {vec.x, vec.y, vec.z};
+      if (armed) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.45f, 0.85f, 1.0f, 1.0f));
+      const bool edited = actions.preciseNumericInputs
+                              ? ImGui::InputFloat3("##v3", arr, "%.5g")
+                              : ImGui::DragFloat3("##v3", arr, 0.02f, lo, hi, "%.3f");
+      if (armed) ImGui::PopStyleColor();
+      if (edited) {
+        const iota::core::Vec3 nv{arr[0], arr[1], arr[2]};
+        if (armed) {
+          actions.autoKeyProp = propPath;
+          actions.keyframeActionValue = nv;
+          actions.keyframeActionType = iota::model::KeyframeValueType::Vec3;
+        } else {
+          entry.value = iota::core::formatF3(nv);
+        }
+        actions.modified = true;
+      }
+      markDeactivated(armed ? "Keyframe" : "Edit");
+      ImGui::SameLine();
+      drawStopwatchAndKeyNav(propPath, displayLabel, iota::core::Vec3{arr[0], arr[1], arr[2]},
+                             iota::model::KeyframeValueType::Vec3, actions);
+      break;
+    }
+
+    case PropertyTypeTag::Quat: {
+      std::string* sv = std::get_if<std::string>(&entry.value);
+      iota::core::Quat q = sv ? iota::core::parseQuat(*sv).value_or(iota::core::Quat::identity())
+                              : iota::core::Quat::identity();
+      const auto* tr = findArmedTrack(propPath, actions);
+      const bool armed = (tr != nullptr);
+      if (armed) {
+        q = extractQuatVal(iota::model::evaluateKeyframeTrack(*tr, actions.currentLocalTimeSec), q);
+      }
+      q = q.normalized();
+      const iota::core::Vec3 ypr = q.toEulerYprDeg();
+      float arr[3] = {ypr.x, ypr.y, ypr.z};
+      ImGui::TableNextRow();
+      drawTableLabelCell(ownerType, key, entry.hint, &spec, actions, depth, armed, false, false, propPath);
+      ImGui::TableSetColumnIndex(1);
+      ImGui::SetNextItemWidth(std::max(40.0f, ImGui::GetContentRegionAvail().x - calcStopwatchControlsWidth(armed)));
+      if (armed) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.45f, 0.85f, 1.0f, 1.0f));
+      const float availW = std::max(40.0f, ImGui::GetContentRegionAvail().x - calcStopwatchControlsWidth(armed));
+      const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
+      const float cellW = std::max(28.0f, (availW - gap * 2.0f) / 3.0f);
+      bool edited = false;
+      ImGui::SetNextItemWidth(cellW);
+      edited |= actions.preciseNumericInputs
+                    ? ImGui::InputFloat("##qy", &arr[0], 0.0f, 0.0f, "Y %.2f\xC2\xB0")
+                    : ImGui::DragFloat("##qy", &arr[0], 0.25f, -360.0f, 360.0f, "Y %.1f\xC2\xB0");
+      ImGui::SameLine(0.0f, gap);
+      ImGui::SetNextItemWidth(cellW);
+      edited |= actions.preciseNumericInputs
+                    ? ImGui::InputFloat("##qp", &arr[1], 0.0f, 0.0f, "P %.2f\xC2\xB0")
+                    : ImGui::DragFloat("##qp", &arr[1], 0.25f, -89.9f, 89.9f, "P %.1f\xC2\xB0");
+      ImGui::SameLine(0.0f, gap);
+      ImGui::SetNextItemWidth(cellW);
+      edited |= actions.preciseNumericInputs
+                    ? ImGui::InputFloat("##qr", &arr[2], 0.0f, 0.0f, "R %.2f\xC2\xB0")
+                    : ImGui::DragFloat("##qr", &arr[2], 0.25f, -180.0f, 180.0f, "R %.1f\xC2\xB0");
+      if (armed) ImGui::PopStyleColor();
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+        ImGui::SetTooltip("SLERP Quaternion Orientation\nYaw / Pitch / Roll (deg)\nq = (%.4f, %.4f, %.4f, %.4f)",
+                          q.x, q.y, q.z, q.w);
+      }
+      if (edited) {
+        arr[1] = std::clamp(arr[1], -89.9f, 89.9f);
+        const iota::core::Quat nq = iota::core::Quat::fromEulerYprDeg(arr[0], arr[1], arr[2]);
+        q = nq;
+        if (armed) {
+          actions.autoKeyProp = propPath;
+          actions.keyframeActionValue = nq;
+          actions.keyframeActionType = iota::model::KeyframeValueType::Quat;
+        } else {
+          entry.value = iota::core::formatQuat(nq);
+        }
+        actions.modified = true;
+      }
+      markDeactivated(armed ? "Keyframe" : "Edit");
+      ImGui::SameLine();
+      drawStopwatchAndKeyNav(propPath, displayLabel, q,
+                             iota::model::KeyframeValueType::Quat, actions);
       break;
     }
 

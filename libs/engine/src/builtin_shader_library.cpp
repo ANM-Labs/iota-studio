@@ -2161,6 +2161,81 @@ void main() {
 }
 )glsl";
 
+constexpr const char* kShaderCubemapCamera = R"glsl(#version 450 core
+// @param u_camRot quat 0.0 0.0 0.0 1.0 "Camera Orientation"
+// @param u_camPos vec3 0.0 0.0 0.0 -50.0 50.0 "Camera Position"
+// @param u_camFov float 62.0 20.0 130.0 "Field of View (deg)"
+// @param u_parallaxRadius float 8.0 0.0 100.0 "Environment Parallax Radius"
+// @param u_exposure float 1.0 0.1 4.0 "Exposure"
+// @param u_vignette float 0.15 0.0 1.0 "Subtle Vignette"
+in vec2 v_uv;
+in vec4 v_color;
+out vec4 iota_FragColor;
+
+uniform sampler2D u_texture;
+uniform samplerCube u_envCubemap;
+uniform int u_hasEnvCubemap;
+uniform vec2 u_resolution;
+uniform float u_hdrGain;
+uniform float u_opacity;
+
+uniform vec4 u_camRot;
+uniform vec3 u_camPos;
+uniform float u_camFov;
+uniform float u_parallaxRadius;
+uniform float u_exposure;
+uniform float u_vignette;
+
+vec3 qrot(vec4 q, vec3 v) {
+  float lenSq = dot(q, q);
+  vec4 qn = (lenSq > 1e-8) ? (q * inversesqrt(lenSq)) : vec4(0.0, 0.0, 0.0, 1.0);
+  vec3 t = 2.0 * cross(qn.xyz, v);
+  return v + qn.w * t + cross(qn.xyz, t);
+}
+
+void main() {
+  vec2 res = max(u_resolution, vec2(1.0));
+  float aspect = res.x / res.y;
+  vec2 p = v_uv * 2.0 - 1.0;
+
+  float tanHalfFov = tan(radians(clamp(u_camFov, 20.0, 130.0)) * 0.5);
+  vec3 rdLocal = normalize(vec3(p.x * aspect * tanHalfFov, p.y * tanHalfFov, -1.0));
+  vec3 rd = normalize(qrot(u_camRot, rdLocal));
+
+  vec3 sampleDir = rd;
+  float posLen = length(u_camPos);
+  if (u_parallaxRadius > 0.001 && posLen > 1e-4) {
+    float R = max(u_parallaxRadius, 0.01);
+    vec3 ro = u_camPos;
+    if (posLen > R * 0.85) {
+      ro *= (R * 0.85) / posLen;
+    }
+    float b = dot(ro, rd);
+    float c = dot(ro, ro) - R * R;
+    float disc = max(b * b - c, 0.0);
+    float tHit = -b + sqrt(disc);
+    sampleDir = normalize(ro + rd * max(tHit, 0.0));
+  }
+
+  vec3 col;
+  if (u_hasEnvCubemap != 0) {
+    col = texture(u_envCubemap, sampleDir).rgb;
+  } else {
+    float horizon = 1.0 - abs(rd.y);
+    vec3 sky = mix(vec3(0.015, 0.025, 0.055), vec3(0.05, 0.09, 0.16), pow(horizon, 3.0));
+    float az = atan(rd.x, -rd.z) / 3.14159265;
+    float el = asin(clamp(rd.y, -1.0, 1.0)) / 1.57079633;
+    float gridAz = smoothstep(0.018, 0.0, abs(fract(az * 6.0 + 0.5) - 0.5));
+    float gridEl = smoothstep(0.018, 0.0, abs(fract(el * 3.0 + 0.5) - 0.5));
+    col = sky + vec3(0.12, 0.28, 0.45) * max(gridAz, gridEl) * 0.35;
+  }
+
+  float vig = 1.0 - clamp(u_vignette, 0.0, 1.0) * smoothstep(0.45, 1.35, length(p * vec2(0.82, 1.0)));
+  col *= max(u_exposure, 0.0) * vig * max(0.0, u_hdrGain);
+  iota_FragColor = vec4(col, u_opacity) * v_color;
+}
+)glsl";
+
 const std::vector<BuiltinShaderPreset>& listBuiltinShaderPresets() noexcept {
   static const std::vector<BuiltinShaderPreset> kPresets = {
       // Audio-Reactive
@@ -2264,6 +2339,11 @@ const std::vector<BuiltinShaderPreset>& listBuiltinShaderPresets() noexcept {
        "Opaque", "composition:0",
        "3D Schwarzschild geodesic raymarched black hole with event horizon, HDR photon ring, Doppler-beamed accretion disk, and background gravitational lensing.",
        "linear", kShaderBlackHoleCore},
+      {"cubemap_camera", "360° Cubemap Perspective Camera", "CubemapCamera.glsl",
+       BuiltinShaderCategory::CinematicLens, BuiltinShaderKind::PostFx,
+       "Opaque", "composition:0",
+       "Reusable perspective camera for Cubemap360 environments with quaternion SLERP orientation, 3D parallax position, and keyframeable FOV.",
+       "linear", kShaderCubemapCamera},
 
       // Geometric & Sci-Fi
       {"kaleidoscope", "Kaleidoscope Mirror", "Kaleidoscope.glsl",

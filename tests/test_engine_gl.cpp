@@ -1882,10 +1882,10 @@ TEST_CASE("GL45 HDR additive alpha clamp, CustomShader error persistence, and GL
 
   SUBCASE("BuiltinShaderLibrary presets compile cleanly on OpenGL 4.5 and support canvas-below capture") {
     const auto& presets = iota::engine::listBuiltinShaderPresets();
-    CHECK(presets.size() == 23);
+    CHECK(presets.size() == 24);
 
     for (const char* expectedId :
-         {"aurora_borealis", "s_blur_h", "s_blur_v", "s_glow_h", "s_glow_v", "water_droplets"}) {
+         {"aurora_borealis", "s_blur_h", "s_blur_v", "s_glow_h", "s_glow_v", "water_droplets", "cubemap_camera"}) {
       CAPTURE(expectedId);
       CHECK(iota::engine::findBuiltinShaderPreset(expectedId) != nullptr);
     }

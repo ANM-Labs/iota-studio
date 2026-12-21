@@ -178,6 +178,53 @@ std::vector<ShaderParamSpec> parseShaderParamAnnotations(std::string_view glslSo
         spec.hasBounds = true;
       }
       out.push_back(std::move(spec));
+    } else if (eqCI(kind, "vec3")) {
+      spec.type = ShaderParamType::Vec3;
+      if (tokens.size() >= 5) {
+        parseFloatToken(tokens[2], spec.defVal[0]);
+        parseFloatToken(tokens[3], spec.defVal[1]);
+        parseFloatToken(tokens[4], spec.defVal[2]);
+      }
+      if (tokens.size() >= 7 &&
+          parseFloatToken(tokens[5], spec.minVal) &&
+          parseFloatToken(tokens[6], spec.maxVal)) {
+        spec.hasBounds = true;
+      } else {
+        spec.minVal = -10.0f;
+        spec.maxVal = 10.0f;
+      }
+      out.push_back(std::move(spec));
+    } else if (eqCI(kind, "quat") || eqCI(kind, "quaternion")) {
+      spec.type = ShaderParamType::Quat;
+      spec.defVal[0] = 0.0f;
+      spec.defVal[1] = 0.0f;
+      spec.defVal[2] = 0.0f;
+      spec.defVal[3] = 1.0f;
+      if (tokens.size() >= 6) {
+        float x = 0.0f, y = 0.0f, z = 0.0f, w = 1.0f;
+        if (parseFloatToken(tokens[2], x) &&
+            parseFloatToken(tokens[3], y) &&
+            parseFloatToken(tokens[4], z) &&
+            parseFloatToken(tokens[5], w)) {
+          const auto q = iota::core::Quat{x, y, z, w}.normalized();
+          spec.defVal[0] = q.x;
+          spec.defVal[1] = q.y;
+          spec.defVal[2] = q.z;
+          spec.defVal[3] = q.w;
+        }
+      } else if (tokens.size() == 5) {
+        float yaw = 0.0f, pitch = 0.0f, roll = 0.0f;
+        if (parseFloatToken(tokens[2], yaw) &&
+            parseFloatToken(tokens[3], pitch) &&
+            parseFloatToken(tokens[4], roll)) {
+          const auto q = iota::core::Quat::fromEulerYprDeg(yaw, pitch, roll);
+          spec.defVal[0] = q.x;
+          spec.defVal[1] = q.y;
+          spec.defVal[2] = q.z;
+          spec.defVal[3] = q.w;
+        }
+      }
+      out.push_back(std::move(spec));
     } else if (eqCI(kind, "color") || eqCI(kind, "vec4")) {
       spec.type = ShaderParamType::Color;
       spec.defVal[0] = 1.0f;
@@ -258,6 +305,24 @@ bool syncShaderParamsToElementProps(iota::model::Element& el,
             e->typeTag = "f2";
           }
         }
+        break;
+      }
+      case ShaderParamType::Vec3: {
+        el.props.setVec3(sp.name,
+                         {sp.defVal[0], sp.defVal[1], sp.defVal[2]},
+                         sp.hasBounds ? sp.minVal : -10.0f,
+                         sp.hasBounds ? sp.maxVal : 10.0f,
+                         "2_shaderParams");
+        if (!sp.hasBounds) {
+          if (auto* e = el.props.find(sp.name)) {
+            e->typeTag = "f3";
+          }
+        }
+        break;
+      }
+      case ShaderParamType::Quat: {
+        const auto q = iota::core::Quat{sp.defVal[0], sp.defVal[1], sp.defVal[2], sp.defVal[3]}.normalized();
+        el.props.setQuat(sp.name, q, "2_shaderParams");
         break;
       }
       case ShaderParamType::Color: {

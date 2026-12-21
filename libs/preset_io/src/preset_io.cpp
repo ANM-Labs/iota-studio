@@ -266,6 +266,11 @@ Json serializeKeyframeValueJson(const iota::model::KeyframeValue& val) {
   if (const auto* f = std::get_if<float>(&val)) return *f;
   if (const auto* i = std::get_if<int64_t>(&val)) return *i;
   if (const auto* v2 = std::get_if<iota::core::Vec2>(&val)) return Json::array({v2->x, v2->y});
+  if (const auto* v3 = std::get_if<iota::core::Vec3>(&val)) return Json::array({v3->x, v3->y, v3->z});
+  if (const auto* q = std::get_if<iota::core::Quat>(&val)) {
+    const auto nq = q->normalized();
+    return Json::array({nq.x, nq.y, nq.z, nq.w});
+  }
   if (const auto* c = std::get_if<iota::core::ColorRgba>(&val)) {
     return Json::array({c->r, c->g, c->b, c->a});
   }
@@ -298,6 +303,37 @@ iota::model::KeyframeValue parseKeyframeValueJson(const Json& vj, iota::model::K
         return iota::core::Vec2{f, f};
       }
       return iota::core::Vec2{};
+    }
+    case KeyframeValueType::Vec3: {
+      if (vj.is_array() && vj.size() >= 3 && vj[0].is_number() && vj[1].is_number() && vj[2].is_number()) {
+        return iota::core::Vec3{vj[0].get<float>(), vj[1].get<float>(), vj[2].get<float>()};
+      }
+      if (vj.is_object() && (vj.contains("x") || vj.contains("y") || vj.contains("z"))) {
+        return iota::core::Vec3{vj.value("x", 0.0f), vj.value("y", 0.0f), vj.value("z", 0.0f)};
+      }
+      if (vj.is_string()) {
+        if (auto parsed = iota::core::parseF3(vj.get<std::string>())) return *parsed;
+      }
+      return iota::core::Vec3{};
+    }
+    case KeyframeValueType::Quat: {
+      if (vj.is_array() && vj.size() >= 4 &&
+          vj[0].is_number() && vj[1].is_number() && vj[2].is_number() && vj[3].is_number()) {
+        return iota::core::Quat{
+            vj[0].get<float>(), vj[1].get<float>(), vj[2].get<float>(), vj[3].get<float>()}.normalized();
+      }
+      if (vj.is_object()) {
+        if (vj.contains("yaw") || vj.contains("pitch") || vj.contains("roll")) {
+          return iota::core::Quat::fromEulerYprDeg(
+              vj.value("yaw", 0.0f), vj.value("pitch", 0.0f), vj.value("roll", 0.0f));
+        }
+        return iota::core::Quat{
+            vj.value("x", 0.0f), vj.value("y", 0.0f), vj.value("z", 0.0f), vj.value("w", 1.0f)}.normalized();
+      }
+      if (vj.is_string()) {
+        if (auto parsed = iota::core::parseQuat(vj.get<std::string>())) return parsed->normalized();
+      }
+      return iota::core::Quat::identity();
     }
     case KeyframeValueType::ColorRgba: {
       if (vj.is_array() && vj.size() >= 3 && vj[0].is_number() && vj[1].is_number() && vj[2].is_number()) {
