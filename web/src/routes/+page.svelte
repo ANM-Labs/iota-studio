@@ -35,7 +35,7 @@
 
 	const platforms = [
 		{ name: 'Windows', spec: 'x64 · OpenGL 4.5', note: 'Inno Setup installer & MCP edition' },
-		{ name: 'Linux', spec: 'x86_64 · Wayland / X11', note: 'AppImage, .deb, .rpm, Arch PKGBUILD' },
+		{ name: 'Linux', spec: 'x86_64 · Wayland / X11', note: 'AppImage, .tar.gz, Arch PKGBUILD' },
 		{ name: 'Android', spec: 'ARM64 · GLES 3.0', note: 'Release APK with touch Studio UI' },
 		{ name: 'WebAssembly', spec: 'Browser · WebGL2', note: 'Full Studio running locally in browser' }
 	];

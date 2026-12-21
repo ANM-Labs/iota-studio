@@ -17,7 +17,7 @@
 			<ul class="mt-2.5 space-y-1.5 text-xs leading-relaxed text-[var(--ink-secondary)]">
 				<li>x86_64 · X11 or Wayland</li>
 				<li>OpenGL 4.5+ (Mesa / NVIDIA)</li>
-				<li>AppImage, .deb, .rpm, or AUR</li>
+				<li>AppImage, .tar.gz, or AUR</li>
 				<li>Optional FFmpeg + VA-API</li>
 			</ul>
 		</div>

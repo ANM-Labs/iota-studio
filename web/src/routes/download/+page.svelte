@@ -61,7 +61,7 @@
 			}
 			if (platform === 'linux') {
 				return (
-					(n.endsWith('.appimage') || n.endsWith('.deb') || n.endsWith('.rpm') || n.includes('linux')) &&
+					(n.endsWith('.appimage') || n.endsWith('.tar.gz') || n.endsWith('.tar.xz') || n.endsWith('.tgz') || n.includes('linux')) &&
 					isMcp === (edition === 'mcp')
 				);
 			}
@@ -182,7 +182,7 @@
 						{#if platform === 'windows'}
 							IotaStudio-{edition === 'mcp' ? 'MCP-' : ''}Setup-{ver}.exe
 						{:else if platform === 'linux'}
-							IotaStudio {ver} (AppImage / .deb / .rpm)
+							IotaStudio {ver} (AppImage / .tar.gz)
 						{:else}
 							IotaStudio {ver} Android APK
 						{/if}
