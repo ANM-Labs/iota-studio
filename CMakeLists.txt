@@ -27,6 +27,8 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(IOTA_BUILD_TESTS "Build automated doctest suite" ON)
 option(IOTA_BUILD_MCP "Build optional MCP server and Studio live bridge" OFF)
+option(IOTA_BUILD_QT_STUDIO "Build next-generation Qt 6 desktop Studio frontend (apps/studio_qt)" OFF)
+option(IOTA_QT_USE_ADS "Use Qt Advanced Docking System (ADS) in iota_studio_qt" ON)
 option(IOTA_ENABLE_DISCORD_RPC "Enable optional Discord Rich Presence via Discord Social SDK" ON)
 option(IOTA_ENABLE_VIDEO_EXPORT "Build offline FFmpeg video export support" ON)
 option(IOTA_ENABLE_LIBAV "Enable Video layer decoding via shared FFmpeg libav* libraries" ON)
@@ -36,6 +38,8 @@ set(IOTA_DISCORD_SDK_DIR "" CACHE PATH "Path to extracted Discord Social SDK dir
 if(EMSCRIPTEN OR ANDROID)
   set(IOTA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
   set(IOTA_BUILD_MCP OFF CACHE BOOL "" FORCE)
+  set(IOTA_BUILD_QT_STUDIO OFF CACHE BOOL "" FORCE)
+  set(IOTA_QT_USE_ADS OFF CACHE BOOL "" FORCE)
   set(IOTA_ENABLE_DISCORD_RPC OFF CACHE BOOL "" FORCE)
   set(IOTA_ENABLE_VIDEO_EXPORT OFF CACHE BOOL "" FORCE)
   set(IOTA_ENABLE_LIBAV OFF CACHE BOOL "" FORCE)
@@ -456,6 +460,22 @@ endif()
 if(NOT ANDROID)
   add_subdirectory(libs/editor_core)
   add_subdirectory(apps/studio)
+  if(IOTA_BUILD_QT_STUDIO AND NOT EMSCRIPTEN)
+    find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets OpenGL OpenGLWidgets Svg)
+    if(IOTA_QT_USE_ADS)
+      set(BUILD_STATIC ON CACHE BOOL "" FORCE)
+      set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+      set(QT_VERSION_MAJOR 6 CACHE STRING "" FORCE)
+      FetchContent_Declare(
+        qt_ads
+        GIT_REPOSITORY https://github.com/githubuser0xFFFF/Qt-Advanced-Docking-System.git
+        GIT_TAG v5.1.1
+        GIT_SHALLOW TRUE
+      )
+      FetchContent_MakeAvailable(qt_ads)
+    endif()
+    add_subdirectory(apps/studio_qt)
+  endif()
 endif()
 
 if(IOTA_BUILD_TESTS)

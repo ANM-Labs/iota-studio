@@ -139,6 +139,42 @@
       }
     },
     {
+      "name": "linux-gcc-ninja-release-qt",
+      "displayName": "Linux GCC Ninja Release (Qt 6 Studio + MCP)",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/linux-release-qt",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER": "gcc",
+        "CMAKE_CXX_COMPILER": "g++",
+        "IOTA_BUILD_QT_STUDIO": "ON",
+        "IOTA_BUILD_MCP": "ON"
+      }
+    },
+    {
+      "name": "linux-gcc-ninja-debug-qt",
+      "displayName": "Linux GCC Ninja Debug (Qt 6 Studio + MCP)",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/linux-debug-qt",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "gcc",
+        "CMAKE_CXX_COMPILER": "g++",
+        "IOTA_BUILD_QT_STUDIO": "ON",
+        "IOTA_BUILD_MCP": "ON"
+      }
+    },
+    {
       "name": "wasm-emscripten-release",
       "displayName": "WebAssembly Emscripten Ninja Release",
       "generator": "Ninja",
@@ -201,6 +237,14 @@
       "configurePreset": "linux-gcc-ninja-debug-mcp"
     },
     {
+      "name": "linux-release-qt",
+      "configurePreset": "linux-gcc-ninja-release-qt"
+    },
+    {
+      "name": "linux-debug-qt",
+      "configurePreset": "linux-gcc-ninja-debug-qt"
+    },
+    {
       "name": "wasm-emscripten-release",
       "configurePreset": "wasm-emscripten-release"
     },
@@ -228,6 +272,11 @@
     {
       "name": "linux-release-mcp",
       "configurePreset": "linux-gcc-ninja-release-mcp",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "linux-release-qt",
+      "configurePreset": "linux-gcc-ninja-release-qt",
       "output": { "outputOnFailure": true }
     }
   ]
