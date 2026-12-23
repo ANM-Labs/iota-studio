@@ -107,7 +107,7 @@ QString ThemeManager::activeStyleName() const {
 
 bool ThemeManager::styleHonorsPaletteOverride(const QString& styleName) {
   const QString lower = styleName.toLower();
-  return lower == "breeze" || lower == "fusion" || lower == "windows11";
+  return lower == "breeze" || lower == "darkly" || lower == "fusion" || lower == "windows11";
 }
 
 bool ThemeManager::resolveSystemIsDark() const {
