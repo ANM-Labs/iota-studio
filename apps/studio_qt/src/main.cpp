@@ -20,6 +20,7 @@
 #include "hierarchy_model.hpp"
 #include "preview_render_host.hpp"
 #include "property_inspector_widget.hpp"
+#include "scrub_spin_box.hpp"
 #include "script_editor_widget.hpp"
 #include "shader_editor_widget.hpp"
 #include "sound_keys_widget.hpp"
@@ -53,6 +54,9 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QImage>
+#include <QLineEdit>
+#include <QMouseEvent>
+#include <QPointer>
 #include <QSurfaceFormat>
 
 #include <chrono>
@@ -599,6 +603,47 @@ int runPhase4ValidationTest(iota::studio_qt::ThemeManager& theme) {
   if (!restored) {
     std::cerr << "Phase 4 validation failed: WorkspaceDockManager custom save/restore\n";
     return 1;
+  }
+
+  // 6. Regression test: ScrubSpinBox inline edit triggering synchronous PropertyInspectorWidget::rebuild()
+  {
+    iota::studio_qt::PropertyInspectorWidget insp(&proj, &sel);
+    insp.setSurfaceTokens(theme.tokens());
+    insp.rebuild();
+    int rebuiltCount = 0;
+    QObject::connect(&insp, &iota::studio_qt::PropertyInspectorWidget::propertyModified,
+                     &insp, [&](bool liveOnly, const QString&, bool, bool) {
+                       if (!liveOnly) {
+                         ++rebuiltCount;
+                         insp.rebuild();
+                       }
+                     });
+    auto* spin = insp.findChild<iota::studio_qt::ScrubSpinBox*>();
+    if (!spin) {
+      std::cerr << "Phase 4 validation failed: no ScrubSpinBox found in PropertyInspectorWidget\n";
+      return 1;
+    }
+    const QPointer<iota::studio_qt::ScrubSpinBox> spinPtr(spin);
+    QMouseEvent press(QEvent::MouseButtonPress, QPointF(10.0, 10.0), QPointF(10.0, 10.0),
+                      Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QMouseEvent release(QEvent::MouseButtonRelease, QPointF(10.0, 10.0), QPointF(10.0, 10.0),
+                        Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(spin, &press);
+    QCoreApplication::sendEvent(spin, &release);
+    auto* lineEdit = spin->findChild<QLineEdit*>();
+    if (!lineEdit) {
+      std::cerr << "Phase 4 validation failed: ScrubSpinBox did not create inline QLineEdit\n";
+      return 1;
+    }
+    const QPointer<QLineEdit> edPtr(lineEdit);
+    lineEdit->setText(QString::number(spin->value() + 0.25));
+    Q_EMIT lineEdit->editingFinished();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    if (rebuiltCount == 0 || !spinPtr.isNull() || !edPtr.isNull()) {
+      std::cerr << "Phase 4 validation failed: ScrubSpinBox deferred-delete regression (rebuilt="
+                << rebuiltCount << ")\n";
+      return 1;
+    }
   }
 
   std::cout << "iota_studio_qt Phase 4 validation passed (GraphEditor + Shader/Lua editors + Docs "

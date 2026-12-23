@@ -19,6 +19,7 @@
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPointer>
 
 #include <algorithm>
 #include <cmath>
@@ -122,22 +123,29 @@ void ScrubSpinBox::finishTextEdit(bool commit) {
   QLineEdit* ed = lineEdit_;
   lineEdit_ = nullptr;
   ed->disconnect(this);
+  const QString rawText = ed->text().trimmed();
+  ed->hide();
+  ed->deleteLater();
 
+  QPointer<ScrubSpinBox> self(this);
   if (commit) {
     bool ok = false;
-    const double parsed = ed->text().trimmed().toDouble(&ok);
+    const double parsed = rawText.toDouble(&ok);
     if (ok) {
       const double clamped = clampValue(parsed);
       const bool changed = std::abs(clamped - value_) > 1e-9;
       value_ = clamped;
       if (changed) {
         Q_EMIT valueChanged(value_);
+        if (!self) return;
       }
       Q_EMIT editCommitted(value_);
+      if (!self) return;
     }
   }
-  ed->deleteLater();
-  update();
+  if (self) {
+    self->update();
+  }
 }
 
 void ScrubSpinBox::resizeEvent(QResizeEvent* event) {

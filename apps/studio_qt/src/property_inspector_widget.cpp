@@ -37,6 +37,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -1003,12 +1004,24 @@ void PropertyInspectorWidget::rebuild() {
   layout->setContentsMargins(4, 4, 4, 8);
   layout->setSpacing(6);
 
+  auto swapContentRoot = [this](QWidget* root) {
+    const int oldScrollY = scrollArea_->verticalScrollBar() ? scrollArea_->verticalScrollBar()->value() : 0;
+    if (QWidget* prev = scrollArea_->takeWidget()) {
+      prev->hide();
+      prev->deleteLater();
+    }
+    scrollArea_->setWidget(root);
+    contentRoot_ = root;
+    if (auto* vsb = scrollArea_->verticalScrollBar()) {
+      vsb->setValue(std::min(oldScrollY, vsb->maximum()));
+    }
+  };
+
   if (!project_ || !selection_ || selection_->primaryCompIdx < 0 ||
       selection_->primaryCompIdx >= static_cast<int>(project_->compositions.size())) {
     layout->addWidget(new QLabel(QStringLiteral("Select a composition or layer in the Hierarchy."), nextRoot));
     layout->addStretch(1);
-    scrollArea_->setWidget(nextRoot);
-    contentRoot_ = nextRoot;
+    swapContentRoot(nextRoot);
     return;
   }
 
@@ -1144,8 +1157,7 @@ void PropertyInspectorWidget::rebuild() {
   }
 
   layout->addStretch(1);
-  scrollArea_->setWidget(nextRoot);
-  contentRoot_ = nextRoot;
+  swapContentRoot(nextRoot);
 }
 
 }  // namespace iota::studio_qt
