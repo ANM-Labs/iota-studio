@@ -20,11 +20,17 @@ add_executable(iota_studio_qt
   src/theme_manager.cpp
   src/svg_icon_engine.hpp
   src/svg_icon_engine.cpp
+  src/preview_render_host.hpp
+  src/preview_render_host.cpp
+  src/viewport_gl_widget.hpp
+  src/viewport_gl_widget.cpp
 )
 
 set_target_properties(iota_studio_qt PROPERTIES
   AUTOMOC ON
 )
+
+target_compile_definitions(iota_studio_qt PRIVATE QT_NO_KEYWORDS)
 
 target_link_libraries(iota_studio_qt
   PRIVATE

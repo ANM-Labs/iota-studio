@@ -52,7 +52,7 @@ class ThemeManager : public QObject {
 
   [[nodiscard]] static bool styleHonorsPaletteOverride(const QString& styleName);
 
- signals:
+ Q_SIGNALS:
   void themeChanged(const iota::studio_qt::EditorSurfaceTokens& tokens, bool isDark);
 
  protected:

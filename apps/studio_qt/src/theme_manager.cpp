@@ -176,7 +176,7 @@ void ThemeManager::apply() {
 
   tokens_ = effectiveDark_ ? makeDarkSurfaceTokens() : makeLightSurfaceTokens();
   applying_ = false;
-  emit themeChanged(tokens_, effectiveDark_);
+  Q_EMIT themeChanged(tokens_, effectiveDark_);
 }
 
 bool ThemeManager::eventFilter(QObject* watched, QEvent* event) {
@@ -187,7 +187,7 @@ bool ThemeManager::eventFilter(QObject* watched, QEvent* event) {
       if (nowDark != effectiveDark_) {
         effectiveDark_ = nowDark;
         tokens_ = effectiveDark_ ? makeDarkSurfaceTokens() : makeLightSurfaceTokens();
-        emit themeChanged(tokens_, effectiveDark_);
+        Q_EMIT themeChanged(tokens_, effectiveDark_);
       }
     }
   }
