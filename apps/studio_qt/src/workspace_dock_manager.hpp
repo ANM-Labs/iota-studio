@@ -15,6 +15,8 @@
 
 #pragma once
 
+#include "theme_tokens.hpp"
+
 #include <QByteArray>
 #include <QDockWidget>
 #include <QMainWindow>
@@ -28,28 +30,39 @@
 class QAction;
 class QWidget;
 
+#ifdef IOTA_QT_USE_ADS
+namespace ads {
+class CDockManager;
+class CDockWidget;
+}  // namespace ads
+#endif
+
 namespace iota::studio_qt {
 
-/// Thin abstraction over QMainWindow + native QDockWidget.
-/// Keeps docking code decoupled so ADS 5.x can be evaluated via the Phase 1 exit gate
-/// without rewriting panel code.
+/// Docking shell abstraction backed by Qt Advanced Docking System (ADS) v5.1.1
+/// when IOTA_QT_USE_ADS is enabled, or native QDockWidget as a compile-time fallback.
+/// All ADS headers remain confined to workspace_dock_manager.cpp.
 class WorkspaceDockManager : public QObject {
   Q_OBJECT
 
  public:
   explicit WorkspaceDockManager(QMainWindow* mainWindow, QObject* parent = nullptr);
 
-  QDockWidget* registerPanel(const QString& id,
-                             const QString& title,
-                             QWidget* content,
-                             Qt::DockWidgetArea defaultArea,
-                             bool initiallyVisible = true);
+  void setCentralWidget(QWidget* content, const QString& title = QStringLiteral("Viewport"));
+  void setSurfaceTokens(const EditorSurfaceTokens& tokens);
+
+  QWidget* registerPanel(const QString& id,
+                         const QString& title,
+                         QWidget* content,
+                         Qt::DockWidgetArea defaultArea,
+                         bool initiallyVisible = true);
 
   void showPanel(const QString& id, bool visible);
   [[nodiscard]] bool isPanelVisible(const QString& id) const;
   void tabifyPanels(const QString& firstId, const QString& secondId);
+  void raisePanel(const QString& id);
 
-  [[nodiscard]] QDockWidget* dockWidget(const QString& id) const;
+  [[nodiscard]] QWidget* panelWrapper(const QString& id) const;
   [[nodiscard]] QAction* toggleViewAction(const QString& id) const;
   [[nodiscard]] QStringList panelIds() const;
 
@@ -71,12 +84,25 @@ class WorkspaceDockManager : public QObject {
   struct PanelEntry {
     QString id;
     QString title;
-    QDockWidget* dock = nullptr;
+    QString tabRootId;
+    QWidget* content = nullptr;
+    QDockWidget* nativeDock = nullptr;
+#ifdef IOTA_QT_USE_ADS
+    ads::CDockWidget* adsDock = nullptr;
+#endif
     Qt::DockWidgetArea defaultArea = Qt::LeftDockWidgetArea;
     bool defaultVisible = true;
   };
 
+  PanelEntry* findEntry(const QString& id);
+  const PanelEntry* findEntry(const QString& id) const;
+  QString resolveTabRoot(const QString& id) const;
+
   QMainWindow* mainWindow_ = nullptr;
+#ifdef IOTA_QT_USE_ADS
+  ads::CDockManager* adsManager_ = nullptr;
+  ads::CDockWidget* centralDock_ = nullptr;
+#endif
   std::vector<PanelEntry> panels_;
   std::unordered_map<QString, size_t> indexById_;
 };

@@ -80,7 +80,11 @@ namespace {
 constexpr const char* kSettingsOrg = "ANM Labs";
 constexpr const char* kSettingsApp = "Iota Studio";
 constexpr const char* kKeyGeometry = "window/qtGeometry";
+#ifdef IOTA_QT_USE_ADS
+constexpr const char* kKeyDockState = "window/adsDockState_v1";
+#else
 constexpr const char* kKeyDockState = "window/qtDockState";
+#endif
 
 struct ResPreset {
   const char* label;
@@ -269,9 +273,8 @@ void StudioMainWindow::setupCommands() {
 
 void StudioMainWindow::setupUi() {
   viewport_ = new ViewportGLWidget(this);
-  setCentralWidget(viewport_);
-
   dockManager_ = new WorkspaceDockManager(this, this);
+  dockManager_->setCentralWidget(viewport_, QStringLiteral("Viewport"));
 
   // Left dock: Project / Hierarchy panel
   hierarchyPanel_ = new HierarchyPanel(&document_.project(), &selection_, &clipboard_, &sysClipboard_, this);
@@ -461,6 +464,8 @@ void StudioMainWindow::setupUi() {
   dockManager_->registerPanel(QStringLiteral("graph_editor"), QStringLiteral("Graph Editor"),
                               graphEditorPanel_, Qt::BottomDockWidgetArea, true);
   dockManager_->tabifyPanels(QStringLiteral("timeline"), QStringLiteral("graph_editor"));
+
+  dockManager_->resetDefaultLayout();
 
   statusStatsLabel_ = new QLabel(this);
   statusBar()->addPermanentWidget(statusStatsLabel_);
@@ -783,6 +788,9 @@ void StudioMainWindow::setupRenderLoop() {
 }
 
 void StudioMainWindow::applyThemeTokens(const EditorSurfaceTokens& tokens) {
+  if (dockManager_) {
+    dockManager_->setSurfaceTokens(tokens);
+  }
   if (viewport_) {
     viewport_->setSurfaceTokens(tokens);
   }

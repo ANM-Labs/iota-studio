@@ -96,6 +96,11 @@ target_link_libraries(iota_studio_qt
     iota_script
 )
 
+if(IOTA_QT_USE_ADS)
+  target_compile_definitions(iota_studio_qt PRIVATE IOTA_QT_USE_ADS=1)
+  target_link_libraries(iota_studio_qt PRIVATE ads::qtadvanceddocking-qt6)
+endif()
+
 if(IOTA_ENABLE_VIDEO_EXPORT)
   target_compile_definitions(iota_studio_qt PRIVATE IOTA_ENABLE_VIDEO_EXPORT=1)
   target_link_libraries(iota_studio_qt PRIVATE iota_export)
