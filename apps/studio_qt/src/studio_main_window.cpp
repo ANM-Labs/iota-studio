@@ -16,10 +16,13 @@
 #include "studio_main_window.hpp"
 
 #include "asset_browser_panel.hpp"
+#include "docs_widget.hpp"
 #include "graph_editor_widget.hpp"
 #include "hierarchy_panel.hpp"
 #include "project_manager_dialog.hpp"
 #include "property_inspector_widget.hpp"
+#include "script_editor_widget.hpp"
+#include "shader_editor_widget.hpp"
 #include "sound_keys_widget.hpp"
 #include "svg_icon_engine.hpp"
 #include "timeline_widget.hpp"
@@ -249,6 +252,13 @@ void StudioMainWindow::setupCommands() {
                              [this]() { actionStepFrames(-1); }});
   commands_.registerCommand({std::string(kTimelineStepNextFrame), "Step Forward 1 Frame", "Playback", "Right", nullptr,
                              [this]() { actionStepFrames(1); }});
+  commands_.registerCommand({std::string(kViewToggleDocs), "Toggle Documentation", "View", "F1", nullptr,
+                             [this]() {
+                               if (dockManager_) {
+                                 const bool vis = dockManager_->isPanelVisible(QStringLiteral("docs"));
+                                 dockManager_->showPanel(QStringLiteral("docs"), !vis);
+                               }
+                             }});
 }
 
 void StudioMainWindow::setupUi() {
@@ -343,6 +353,44 @@ void StudioMainWindow::setupUi() {
   dockManager_->registerPanel(QStringLiteral("soundkeys"), QStringLiteral("SoundKeys"),
                               soundKeysPanel_, Qt::RightDockWidgetArea, true);
   dockManager_->tabifyPanels(QStringLiteral("inspector"), QStringLiteral("soundkeys"));
+
+  // Right dock (tabified): GLSL Shader Editor
+  shaderEditorPanel_ = new ShaderEditorWidget(&document_.project(), this);
+  connect(shaderEditorPanel_, &ShaderEditorWidget::shaderSaved, this, [this](const QString& name) {
+    renderHost_.invalidateLocalAssets();
+    document_.commitSnapshot(std::string("Edit Shader ") + name.toStdString());
+    refreshCommandStates();
+  });
+  connect(shaderEditorPanel_, &ShaderEditorWidget::statusMessage, this, [this](const QString& msg) {
+    statusBar()->showMessage(msg, 3000);
+  });
+  dockManager_->registerPanel(QStringLiteral("shader_editor"), QStringLiteral("Shader Editor"),
+                              shaderEditorPanel_, Qt::RightDockWidgetArea, true);
+  dockManager_->tabifyPanels(QStringLiteral("soundkeys"), QStringLiteral("shader_editor"));
+
+  // Right dock (tabified): Lua Script Editor
+  scriptEditorPanel_ = new ScriptEditorWidget(&document_.project(), &audio_, &selection_, this);
+  connect(scriptEditorPanel_, &ScriptEditorWidget::projectMutated, this, [this](const QString& label) {
+    document_.commitSnapshot(label.toStdString());
+    refreshCompositionViews();
+    refreshInspectorSummary();
+    refreshCommandStates();
+  });
+  connect(scriptEditorPanel_, &ScriptEditorWidget::liveScriptChanged, this, [this]() {
+    document_.setDirty(true);
+  });
+  connect(scriptEditorPanel_, &ScriptEditorWidget::statusMessage, this, [this](const QString& msg) {
+    statusBar()->showMessage(msg, 3000);
+  });
+  dockManager_->registerPanel(QStringLiteral("script_editor"), QStringLiteral("Script Editor"),
+                              scriptEditorPanel_, Qt::RightDockWidgetArea, true);
+  dockManager_->tabifyPanels(QStringLiteral("shader_editor"), QStringLiteral("script_editor"));
+
+  // Right dock (tabified): Built-in Documentation
+  docsPanel_ = new DocsWidget(this);
+  dockManager_->registerPanel(QStringLiteral("docs"), QStringLiteral("Documentation"),
+                              docsPanel_, Qt::RightDockWidgetArea, false);
+  dockManager_->tabifyPanels(QStringLiteral("script_editor"), QStringLiteral("docs"));
 
   // Bottom dock: Full custom QPainter Timeline panel
   timelinePanel_ = new TimelineWidget(&document_.project(), &audio_, &selection_,
@@ -608,6 +656,9 @@ void StudioMainWindow::setupMenusAndToolbar() {
   });
 
   auto* helpMenu = menuBar()->addMenu(QStringLiteral("&Help"));
+  auto* actDocs = helpMenu->addAction(QStringLiteral("&Documentation"));
+  actDocs->setShortcut(QKeySequence(QStringLiteral("F1")));
+  connect(actDocs, &QAction::triggered, this, [this]() { commands_.execute(kViewToggleDocs); });
   auto* actAbout = helpMenu->addAction(QStringLiteral("&About Iota Studio"));
   connect(actAbout, &QAction::triggered, this, [this]() { showAboutDialog(); });
 
@@ -727,6 +778,15 @@ void StudioMainWindow::applyThemeTokens(const EditorSurfaceTokens& tokens) {
   }
   if (soundKeysPanel_) {
     soundKeysPanel_->setSurfaceTokens(tokens);
+  }
+  if (shaderEditorPanel_) {
+    shaderEditorPanel_->setSurfaceTokens(tokens);
+  }
+  if (scriptEditorPanel_) {
+    scriptEditorPanel_->setSurfaceTokens(tokens);
+  }
+  if (docsPanel_) {
+    docsPanel_->setSurfaceTokens(tokens);
   }
   updatePlayButtonVisual();
   if (lockPinBtn_) {
@@ -906,6 +966,12 @@ void StudioMainWindow::refreshInspectorSummary() {
   inspectorPanel_->rebuild();
   if (soundKeysPanel_) {
     soundKeysPanel_->refreshFromProject();
+  }
+  if (shaderEditorPanel_) {
+    shaderEditorPanel_->refreshShaderList();
+  }
+  if (scriptEditorPanel_) {
+    scriptEditorPanel_->refreshFromProject();
   }
 }
 

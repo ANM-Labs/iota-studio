@@ -41,6 +41,14 @@ add_executable(iota_studio_qt
   src/property_inspector_widget.cpp
   src/sound_keys_widget.hpp
   src/sound_keys_widget.cpp
+  src/code_editor_widget.hpp
+  src/code_editor_widget.cpp
+  src/shader_editor_widget.hpp
+  src/shader_editor_widget.cpp
+  src/script_editor_widget.hpp
+  src/script_editor_widget.cpp
+  src/docs_widget.hpp
+  src/docs_widget.cpp
   src/asset_browser_panel.hpp
   src/asset_browser_panel.cpp
   src/project_manager_dialog.hpp
@@ -83,6 +91,7 @@ target_link_libraries(iota_studio_qt
     iota_rhi
     iota_rhi_gl45
     iota_engine
+    iota_script
 )
 
 if(IOTA_ENABLE_VIDEO_EXPORT)
