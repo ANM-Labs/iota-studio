@@ -54,6 +54,7 @@ class QWidget;
 namespace iota::studio_qt {
 
 class AssetBrowserPanel;
+class GraphEditorWidget;
 class HierarchyPanel;
 class PropertyInspectorWidget;
 class SoundKeysWidget;
@@ -147,6 +148,7 @@ class StudioMainWindow : public QMainWindow {
   PropertyInspectorWidget* inspectorPanel_ = nullptr;
   SoundKeysWidget* soundKeysPanel_ = nullptr;
   TimelineWidget* timelinePanel_ = nullptr;
+  GraphEditorWidget* graphEditorPanel_ = nullptr;
   QComboBox* compCombo_ = nullptr;
   QToolButton* lockPinBtn_ = nullptr;
   QComboBox* resCombo_ = nullptr;

@@ -16,6 +16,7 @@
 #include "studio_main_window.hpp"
 
 #include "asset_browser_panel.hpp"
+#include "graph_editor_widget.hpp"
 #include "hierarchy_panel.hpp"
 #include "project_manager_dialog.hpp"
 #include "property_inspector_widget.hpp"
@@ -381,6 +382,32 @@ void StudioMainWindow::setupUi() {
   dockManager_->registerPanel(QStringLiteral("timeline"), QStringLiteral("Timeline"),
                               timelinePanel_, Qt::BottomDockWidgetArea, true);
 
+  // Bottom dock (tabified): Value/Speed Bezier Graph Editor
+  graphEditorPanel_ = new GraphEditorWidget(&document_.project(), &selection_, &keySelection_, this);
+  connect(graphEditorPanel_, &GraphEditorWidget::seekRequested, this, [this](double sec) {
+    transport_.seekSeconds(audio_, sec);
+    updateTimecodeAndHud();
+  });
+  connect(graphEditorPanel_, &GraphEditorWidget::selectionChanged, this, [this]() {
+    if (timelinePanel_) timelinePanel_->refreshFromProject();
+  });
+  connect(graphEditorPanel_, &GraphEditorWidget::graphMutated, this,
+          [this](bool liveOnly, const QString& undoLabel) {
+            if (!liveOnly) {
+              document_.commitSnapshot(undoLabel.toStdString());
+              refreshCommandStates();
+            } else {
+              document_.setDirty(true);
+            }
+            if (timelinePanel_) timelinePanel_->refreshFromProject();
+          });
+  connect(graphEditorPanel_, &GraphEditorWidget::statusMessage, this, [this](const QString& msg) {
+    statusBar()->showMessage(msg, 3000);
+  });
+  dockManager_->registerPanel(QStringLiteral("graph_editor"), QStringLiteral("Graph Editor"),
+                              graphEditorPanel_, Qt::BottomDockWidgetArea, true);
+  dockManager_->tabifyPanels(QStringLiteral("timeline"), QStringLiteral("graph_editor"));
+
   statusStatsLabel_ = new QLabel(this);
   statusBar()->addPermanentWidget(statusStatsLabel_);
 
@@ -692,6 +719,9 @@ void StudioMainWindow::applyThemeTokens(const EditorSurfaceTokens& tokens) {
   if (timelinePanel_) {
     timelinePanel_->setSurfaceTokens(tokens);
   }
+  if (graphEditorPanel_) {
+    graphEditorPanel_->setSurfaceTokens(tokens);
+  }
   if (inspectorPanel_) {
     inspectorPanel_->setSurfaceTokens(tokens);
   }
@@ -827,6 +857,9 @@ void StudioMainWindow::refreshCompositionViews(bool reloadHierarchy) {
   if (timelinePanel_) {
     timelinePanel_->refreshFromProject();
   }
+  if (graphEditorPanel_) {
+    graphEditorPanel_->refreshFromProject();
+  }
   updatingUi_ = false;
 }
 
@@ -901,6 +934,9 @@ void StudioMainWindow::updateTimecodeAndHud() {
 
   if (timelinePanel_) {
     timelinePanel_->setPlaybackState(curSec, targetFps_);
+  }
+  if (graphEditorPanel_) {
+    graphEditorPanel_->setPlaybackState(curSec, targetFps_);
   }
 
   const auto& st = renderHost_.lastStats();
