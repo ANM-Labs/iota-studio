@@ -177,7 +177,7 @@ class EditorApp {
   [[nodiscard]] std::string activeCompositionDisplayName() const;
 
 #ifdef IOTA_ENABLE_MCP
-  friend class EditorLiveStudioTarget;
+  friend class EditorLiveBridgeHost;
   bool enableMcpLiveBridge();
   void disableMcpLiveBridge(std::string_view reason = {});
   void pollMcpLiveBridge();

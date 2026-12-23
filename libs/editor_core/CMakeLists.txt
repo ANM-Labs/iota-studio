@@ -34,3 +34,19 @@ target_link_libraries(iota_editor_core
 )
 
 iota_configure_target(iota_editor_core)
+
+if(IOTA_BUILD_MCP)
+  add_library(iota_editor_core_mcp STATIC
+    src/live_bridge_target.cpp
+  )
+
+  target_include_directories(iota_editor_core_mcp PUBLIC include)
+
+  target_link_libraries(iota_editor_core_mcp
+    PUBLIC
+      iota_editor_core
+      iota_mcp
+  )
+
+  iota_configure_target(iota_editor_core_mcp)
+endif()

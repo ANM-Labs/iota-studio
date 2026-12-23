@@ -26,8 +26,15 @@
 #include "iota/editor_core/transport_controller.hpp"
 #include "iota/model/scene.hpp"
 
+#ifdef IOTA_ENABLE_MCP
+#include "iota/editor_core/live_bridge_target.hpp"
+#include "iota/mcp/mcp_server.hpp"
+#include "iota/mcp/working_copy.hpp"
+#endif
+
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 TEST_CASE("DocumentStore undo/redo, assetsChanged detection, and save/load round-trip") {
@@ -554,3 +561,159 @@ TEST_CASE("PropertySchema legacy upgrades and full Inspector preset catalog") {
   CHECK_FALSE(comp.props.getBool("hdrPipeline", true));
   CHECK_FALSE(iota::editor_core::applyCompositionHdrPreset(comp, "unknown_hdr"));
 }
+
+#ifdef IOTA_ENABLE_MCP
+TEST_CASE("LiveBridgeTarget and prepareMcpWorkingCopy manage project lifecycle, playback, and RPC") {
+  struct MockLiveBridgeHost final : iota::editor_core::ILiveBridgeHost {
+    iota::editor_core::DocumentStore& doc;
+    int width = 1280;
+    int height = 720;
+    int fps = 60;
+    double offsetMs = 0.0;
+    int replacedCount = 0;
+    int commitInvalidates = 0;
+    int commitResets = 0;
+    int titleUpdates = 0;
+    int libraryRecords = 0;
+    std::filesystem::path basePath;
+    std::filesystem::path origPath;
+    std::string status;
+
+    explicit MockLiveBridgeHost(iota::editor_core::DocumentStore& d) : doc(d) {}
+
+    int previewWidth() const noexcept override { return width; }
+    int previewHeight() const noexcept override { return height; }
+    int targetFps() const noexcept override { return fps; }
+    double visOffsetMs() const noexcept override { return offsetMs; }
+    void setPreviewMetrics(int w, int h, int f) override {
+      if (w > 0) width = w;
+      if (h > 0) height = h;
+      if (f > 0) fps = f;
+    }
+    void setProjectBasePath(const std::filesystem::path& p) override { basePath = p; }
+    void setMcpOriginalProjectPath(const std::filesystem::path& p) override { origPath = p; }
+    void applyProjectMetadata(const iota::model::ProjectMetadata& m) override {
+      if (m.previewWidth > 0) width = m.previewWidth;
+      if (m.previewHeight > 0) height = m.previewHeight;
+      if (m.targetFps > 0) fps = m.targetFps;
+    }
+    void onProjectReplaced() override { ++replacedCount; }
+    void onBeforeCommitEdit(bool inv, bool rst) override {
+      if (inv) ++commitInvalidates;
+      if (rst) ++commitResets;
+    }
+    void pushUndoState(const std::string& label) override { doc.commitSnapshot(label); }
+    void performUndo() override { (void)doc.undo(); }
+    void performRedo() override { (void)doc.redo(); }
+    void recordProjectInLibrary(const std::filesystem::path&) override { ++libraryRecords; }
+    void updateWindowTitle() override { ++titleUpdates; }
+    void setStatusMessage(const std::string& m) override { status = m; }
+
+    bool renderPreviewPng(int, int, double, int, bool, std::vector<uint8_t>&,
+                          iota::engine::RenderFrameStats&, std::string* outErr, std::string) override {
+      if (outErr) *outErr = "mock unsupported";
+      return false;
+    }
+    bool exportVideo(const iota::export_video::ExportSettings&, std::string* outErr,
+                     std::string*, bool*, std::string*) override {
+      if (outErr) *outErr = "mock unsupported";
+      return false;
+    }
+  };
+
+  iota::editor_core::DocumentStore doc(16);
+  iota::editor_core::TransportController transport;
+  iota::audio::AudioEngine audio;
+  REQUIRE(audio.loadTrack(iota::audio::createSyntheticSineTrack(220.0f, 4.0, 44100, 0.2f, "Mock")));
+  MockLiveBridgeHost host(doc);
+  iota::editor_core::LiveBridgeTarget target(doc, transport, audio, host);
+
+  // createNewProject
+  CHECK(target.isLiveStudio());
+  CHECK(target.createNewProject(iota::model::createStarterProject(), "New MCP Project"));
+  CHECK(host.replacedCount == 1);
+  CHECK(host.titleUpdates == 1);
+  CHECK(doc.isDirty());
+
+  // setPreviewMetrics clamping
+  target.setPreviewMetrics(99999, 10, 500);
+  CHECK(target.previewWidth() == 4096);
+  CHECK(target.previewHeight() == 64);
+  CHECK(target.targetFps() == 120);
+  target.setPreviewMetrics(1920, 1080, 60);
+  CHECK(target.previewWidth() == 1920);
+  CHECK(target.previewHeight() == 1080);
+  CHECK(target.targetFps() == 60);
+
+  // commitEdit + undo/redo
+  target.project().metadata.name = "Bridge Edited";
+  target.commitEdit("Rename via Bridge", true, true);
+  CHECK(host.commitInvalidates == 1);
+  CHECK(host.commitResets == 1);
+  CHECK(target.canUndo());
+  std::string undoLabel;
+  CHECK(target.undo(&undoLabel));
+  CHECK(undoLabel == "Rename via Bridge");
+  CHECK(target.canRedo());
+  std::string redoLabel;
+  CHECK(target.redo(&redoLabel));
+  CHECK(target.project().metadata.name == "Bridge Edited");
+
+  // controlPlayback actions + error paths
+  std::string err;
+  CHECK(target.controlPlayback("seek", 1.5, &err));
+  CHECK(audio.currentTimeSeconds() == doctest::Approx(1.5).epsilon(0.05));
+  CHECK(target.controlPlayback("play", std::nullopt, &err));
+  CHECK(audio.isPlaying());
+  CHECK(target.controlPlayback("pause", std::nullopt, &err));
+  CHECK_FALSE(audio.isPlaying());
+  CHECK(target.controlPlayback("toggle", std::nullopt, &err));
+  CHECK(audio.isPlaying());
+  CHECK(target.controlPlayback("stop", std::nullopt, &err));
+  CHECK_FALSE(audio.isPlaying());
+  CHECK_FALSE(target.controlPlayback("seek", std::nullopt, &err));
+  CHECK_FALSE(target.controlPlayback("bogus_action", std::nullopt, &err));
+
+  // saveProject error on empty path, .viz guard, .iota save, loadProject working copy, prepareMcpWorkingCopy
+  const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+  const std::filesystem::path tmpDir = std::filesystem::temp_directory_path() / ("iota_lbt_test_" + std::to_string(stamp));
+  std::filesystem::create_directories(tmpDir);
+
+  CHECK_FALSE(target.saveProject({}, false, &err));
+
+  const std::filesystem::path vizPath = tmpDir / "legacy.viz";
+  { std::ofstream f(vizPath); f << "{}"; }
+  CHECK_FALSE(target.saveProject(vizPath, false, &err));
+  CHECK(err.find("Refusing to overwrite legacy .viz") != std::string::npos);
+
+  const std::filesystem::path iotaPath = tmpDir / "scene.iota";
+  std::filesystem::path savedPath;
+  REQUIRE_MESSAGE(target.saveProject(iotaPath, false, &err, &savedPath), err);
+  CHECK(savedPath == iotaPath);
+  CHECK_FALSE(doc.isDirty());
+  CHECK(host.libraryRecords == 1);
+
+  std::filesystem::path workCopy;
+  REQUIRE_MESSAGE(target.loadProject(iotaPath, &err, &workCopy), err);
+  CHECK(iota::mcp::isMcpWorkingCopyPath(workCopy));
+  CHECK(host.origPath == iotaPath);
+  CHECK(doc.currentPath() == workCopy);
+
+  // prepareMcpWorkingCopy helper on a fresh non-working-copy path
+  doc.setCurrentPath(iotaPath);
+  std::filesystem::path prepOrig;
+  std::filesystem::path prepCopy;
+  REQUIRE_MESSAGE(iota::editor_core::prepareMcpWorkingCopy(doc, 1920, 1080, 60, prepOrig, prepCopy, &err), err);
+  CHECK(prepOrig == iotaPath);
+  CHECK(iota::mcp::isMcpWorkingCopyPath(prepCopy));
+  CHECK(doc.currentPath() == prepCopy);
+
+  // executeTargetBridgeRequest ping round-trip
+  const nlohmann::json pingResp = iota::mcp::executeTargetBridgeRequest(
+      target, {{"id", 1}, {"method", "ping"}, {"params", nlohmann::json::object()}}, 7);
+  CHECK(pingResp.contains("result"));
+
+  std::error_code ec;
+  std::filesystem::remove_all(tmpDir, ec);
+}
+#endif
