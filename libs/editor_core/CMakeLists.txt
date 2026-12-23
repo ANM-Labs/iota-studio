@@ -20,6 +20,7 @@ add_library(iota_editor_core STATIC
   src/clipboard_service.cpp
   src/edit_commands.cpp
   src/command_registry.cpp
+  src/property_schema.cpp
 )
 
 target_include_directories(iota_editor_core PUBLIC include)

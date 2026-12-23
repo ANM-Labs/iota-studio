@@ -21,6 +21,7 @@
 #include "iota/editor_core/command_registry.hpp"
 #include "iota/editor_core/document_store.hpp"
 #include "iota/editor_core/edit_commands.hpp"
+#include "iota/editor_core/property_schema.hpp"
 #include "iota/editor_core/selection_model.hpp"
 #include "iota/editor_core/transport_controller.hpp"
 #include "iota/model/scene.hpp"
@@ -342,4 +343,214 @@ TEST_CASE("CommandRegistry registers, gates enabled state, executes, and searche
   CHECK(reg.search("save").size() == 1u);
   CHECK(reg.search("").size() == 2u);
   CHECK(reg.search("nonexistent").empty());
+}
+
+TEST_CASE("PropertySchema filtering, grouping, ordering, and inline effect stack helpers") {
+  iota::model::PropertyBag bag;
+  bag.setInt("secretFlag", 1, 0, 1, "0_general", "ih");
+  bag.setFloat("zOrderLast", 2.0f, 0.0f, 10.0f, "1_grp");
+  bag.getOrAdd("zOrderLast").order = 20;
+  bag.setFloat("aOrderFirst", 1.0f, 0.0f, 10.0f, "1_grp");
+  bag.getOrAdd("aOrderFirst").order = 5;
+  bag.setFloat("tiedA", 3.0f, 0.0f, 10.0f, "1_grp");
+  bag.getOrAdd("tiedA").order = 10;
+  bag.setFloat("tiedB", 4.0f, 0.0f, 10.0f, "1_grp");
+  bag.getOrAdd("tiedB").order = 10;
+  bag.setFloat("ungroupedVal", 5.0f, 0.0f, 10.0f, "");
+
+  auto& parent = bag.getOrAdd("parentOpt");
+  parent.groupTag = "2_nested";
+  parent.typeTag = "_child Foo Bar";
+  parent.value = std::string("Foo");
+  parent.getOrAddChild("needleChildKey").value = static_cast<int64_t>(7);
+
+  // HiddenInt skipped by default, empty groupTag maps to "misc"
+  const auto groupsDefault = iota::editor_core::buildPropertySchema(
+      bag, iota::model::ElementType::Bars, {false, {}});
+  REQUIRE(groupsDefault.size() == 3u);
+  CHECK(groupsDefault[0].tag == "1_grp");
+  REQUIRE(groupsDefault[0].fields.size() == 4u);
+  CHECK(groupsDefault[0].fields[0].key == "aOrderFirst");
+  CHECK(groupsDefault[0].fields[1].key == "tiedA");
+  CHECK(groupsDefault[0].fields[2].key == "tiedB");
+  CHECK(groupsDefault[0].fields[3].key == "zOrderLast");
+  CHECK(groupsDefault[1].tag == "2_nested");
+  CHECK(groupsDefault[2].tag == "misc");
+
+  // showHiddenProperties surfaces HiddenInt
+  const auto groupsHidden = iota::editor_core::buildPropertySchema(
+      bag, iota::model::ElementType::Bars, {true, {}});
+  REQUIRE(groupsHidden.size() == 4u);
+  CHECK(groupsHidden[0].tag == "0_general");
+  CHECK(groupsHidden[0].fields[0].key == "secretFlag");
+
+  // Case-insensitive child filter match
+  const auto groupsChild = iota::editor_core::buildPropertySchema(
+      bag, iota::model::ElementType::Bars, {false, "NEEDLECHILD"});
+  REQUIRE(groupsChild.size() == 1u);
+  REQUIRE(groupsChild[0].fields.size() == 1u);
+  CHECK(groupsChild[0].fields[0].key == "parentOpt");
+
+  // Doc summary filter match on a real element
+  auto shake = iota::model::createDefaultElement(iota::model::ElementType::ShakeEffect);
+  const auto groupsDoc = iota::editor_core::buildPropertySchema(
+      shake.props, iota::model::ElementType::ShakeEffect, {false, "amplitude"});
+  CHECK(!groupsDoc.empty());
+
+  // Inline effect stack helpers
+  iota::model::Project proj = iota::model::createStarterProject();
+  auto& fxList = proj.compositions[0].effects;
+  auto* blur = iota::editor_core::addInlineEffect(proj, fxList, iota::model::ElementType::BlurEffect);
+  REQUIRE(blur != nullptr);
+  CHECK(blur->props.getInt("sourceCompositionIndex", -1) == 0);
+  const int blurId = blur->runtimeId();
+
+  auto* mirror = iota::editor_core::addInlineEffect(proj, fxList, iota::model::ElementType::MirrorEffect);
+  REQUIRE(mirror != nullptr);
+  CHECK(mirror->runtimeId() != blurId);
+  CHECK(mirror->props.getString("TargetImage") == "composition:0");
+  CHECK(mirror->props.getString("blendMode") == "Opaque");
+
+  auto* shakeFx = iota::editor_core::addInlineEffect(proj, fxList, iota::model::ElementType::ShakeEffect);
+  REQUIRE(shakeFx != nullptr);
+  CHECK(shakeFx->props.getString("TargetImage") == "composition:0");
+
+  REQUIRE(fxList.size() == 3u);
+  CHECK(iota::editor_core::setInlineEffectEnabled(fxList, 1, false));
+  CHECK_FALSE(fxList[1].props.getBool("visible", true));
+  CHECK_FALSE(iota::editor_core::setInlineEffectEnabled(fxList, 99, false));
+
+  CHECK_FALSE(iota::editor_core::moveInlineEffect(fxList, 0, 0));
+  CHECK_FALSE(iota::editor_core::moveInlineEffect(fxList, -1, 1));
+  CHECK_FALSE(iota::editor_core::moveInlineEffect(fxList, 0, 5));
+  CHECK(iota::editor_core::moveInlineEffect(fxList, 0, 2));
+  CHECK(fxList[2].type == iota::model::ElementType::BlurEffect);
+
+  CHECK_FALSE(iota::editor_core::removeInlineEffect(fxList, -1));
+  CHECK(iota::editor_core::removeInlineEffect(fxList, 1));
+  CHECK(fxList.size() == 2u);
+}
+
+TEST_CASE("PropertySchema legacy upgrades and full Inspector preset catalog") {
+  // Legacy upgrade helpers
+  {
+    iota::model::Element ap;
+    ap.type = iota::model::ElementType::AudioProvider;
+    CHECK(iota::editor_core::needsAudioProviderTemporalUpgrade(ap));
+    iota::editor_core::upgradeAudioProviderTemporal(ap);
+    CHECK_FALSE(iota::editor_core::needsAudioProviderTemporalUpgrade(ap));
+
+    CHECK(iota::editor_core::needsAudioProviderFreqSmoothUpgrade(ap));
+    iota::editor_core::upgradeAudioProviderFreqSmooth(ap);
+    CHECK_FALSE(iota::editor_core::needsAudioProviderFreqSmoothUpgrade(ap));
+  }
+  {
+    iota::model::Element bars;
+    bars.type = iota::model::ElementType::Bars;
+    CHECK(iota::editor_core::needsBarsCurveHdrUpgrade(bars));
+    iota::editor_core::upgradeBarsCurveHdr(bars);
+    CHECK_FALSE(iota::editor_core::needsBarsCurveHdrUpgrade(bars));
+  }
+  {
+    iota::model::Element pt;
+    pt.type = iota::model::ElementType::Particles;
+    CHECK(iota::editor_core::needsParticlesParticular3DUpgrade(pt));
+    iota::editor_core::upgradeParticlesParticular3D(pt);
+    CHECK_FALSE(iota::editor_core::needsParticlesParticular3DUpgrade(pt));
+  }
+  {
+    iota::model::Element blur;
+    blur.type = iota::model::ElementType::BlurEffect;
+    CHECK(iota::editor_core::needsBlurAdvancedUpgrade(blur));
+    iota::editor_core::upgradeBlurAdvanced(blur);
+    CHECK_FALSE(iota::editor_core::needsBlurAdvancedUpgrade(blur));
+  }
+  {
+    iota::model::Element mb;
+    mb.type = iota::model::ElementType::MotionBlurEffect;
+    CHECK(iota::editor_core::needsMotionBlurAdvancedUpgrade(mb));
+    iota::editor_core::upgradeMotionBlurAdvanced(mb);
+    CHECK_FALSE(iota::editor_core::needsMotionBlurAdvancedUpgrade(mb));
+  }
+  {
+    iota::model::Element txt;
+    txt.type = iota::model::ElementType::Text;
+    CHECK(iota::editor_core::needsTextTypographyUpgrade(txt));
+    iota::editor_core::upgradeTextTypography(txt);
+    CHECK_FALSE(iota::editor_core::needsTextTypographyUpgrade(txt));
+  }
+  {
+    iota::model::Composition comp;
+    CHECK(iota::editor_core::needsCompositionHdrUpgrade(comp));
+    iota::editor_core::upgradeCompositionHdr(comp);
+    CHECK_FALSE(iota::editor_core::needsCompositionHdrUpgrade(comp));
+  }
+
+  // Element presets across all 4 families
+  constexpr iota::model::ElementType kPresetTypes[] = {
+      iota::model::ElementType::Particles,
+      iota::model::ElementType::Text,
+      iota::model::ElementType::StatText,
+      iota::model::ElementType::AppLogo,
+      iota::model::ElementType::ShakeEffect,
+      iota::model::ElementType::TwitchEffect,
+  };
+  for (auto t : kPresetTypes) {
+    const auto presets = iota::editor_core::elementInspectorPresets(t);
+    CHECK(!presets.empty());
+    for (const auto& p : presets) {
+      auto el = iota::model::createDefaultElement(t);
+      bool resetSim = false;
+      CHECK(iota::editor_core::applyElementInspectorPreset(el, p.id, &resetSim));
+      CHECK(resetSim == (t == iota::model::ElementType::Particles));
+      CHECK(resetSim == p.requiresSimReset);
+
+      auto elByLabel = iota::model::createDefaultElement(t);
+      CHECK(iota::editor_core::applyElementInspectorPreset(elByLabel, p.label));
+    }
+    auto elUnknown = iota::model::createDefaultElement(t);
+    CHECK_FALSE(iota::editor_core::applyElementInspectorPreset(elUnknown, "does_not_exist"));
+  }
+  CHECK(iota::editor_core::elementInspectorPresets(iota::model::ElementType::Particles).size() == 6u);
+  CHECK(iota::editor_core::elementInspectorPresets(iota::model::ElementType::Text).size() == 4u);
+  CHECK(iota::editor_core::elementInspectorPresets(iota::model::ElementType::ShakeEffect).size() == 7u);
+  CHECK(iota::editor_core::elementInspectorPresets(iota::model::ElementType::TwitchEffect).size() == 7u);
+  CHECK(iota::editor_core::elementInspectorPresets(iota::model::ElementType::Bars).empty());
+
+  // Specific spot checks
+  auto ptEl = iota::model::createDefaultElement(iota::model::ElementType::Particles);
+  CHECK(iota::editor_core::applyElementInspectorPreset(ptEl, "bass_nation"));
+  CHECK(ptEl.props.getString("particleShape") == "GlowSphere");
+  CHECK(ptEl.props.getInt("CountLimit") == 2500);
+
+  auto txtEl = iota::model::createDefaultElement(iota::model::ElementType::Text);
+  CHECK(iota::editor_core::applyElementInspectorPreset(txtEl, "neon_glow"));
+  CHECK(txtEl.props.getString("fontWeight") == "Bold");
+  CHECK(txtEl.props.getFloat("hdrIntensity") == doctest::Approx(2.6f));
+
+  auto shakeEl = iota::model::createDefaultElement(iota::model::ElementType::ShakeEffect);
+  CHECK(iota::editor_core::applyElementInspectorPreset(shakeEl, "rgb_glitch_twitch"));
+  CHECK(shakeEl.props.getString("style") == "Twitchy");
+  CHECK(shakeEl.props.getInt("octaves") == 5);
+
+  auto twitchEl = iota::model::createDefaultElement(iota::model::ElementType::TwitchEffect);
+  CHECK(iota::editor_core::applyElementInspectorPreset(twitchEl, "cyberpunk_slice"));
+  CHECK(twitchEl.props.getString("twitchMode") == "Stutter");
+  CHECK(twitchEl.props.getInt("sliceCount") == 24);
+
+  // Composition HDR presets
+  const auto hdrPresets = iota::editor_core::compositionHdrPresets();
+  CHECK(hdrPresets.size() == 5u);
+  for (const auto& p : hdrPresets) {
+    iota::model::Composition comp;
+    CHECK(iota::editor_core::applyCompositionHdrPreset(comp, p.id));
+    CHECK(iota::editor_core::applyCompositionHdrPreset(comp, p.label));
+  }
+  iota::model::Composition comp;
+  CHECK(iota::editor_core::applyCompositionHdrPreset(comp, "aces_cinema"));
+  CHECK(comp.props.getBool("hdrPipeline", false));
+  CHECK(comp.props.getString("tonemapMode") == "ACES");
+  CHECK(iota::editor_core::applyCompositionHdrPreset(comp, "clean_sdr"));
+  CHECK_FALSE(comp.props.getBool("hdrPipeline", true));
+  CHECK_FALSE(iota::editor_core::applyCompositionHdrPreset(comp, "unknown_hdr"));
 }
