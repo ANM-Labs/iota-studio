@@ -15,6 +15,7 @@
 
 #pragma once
 
+#include "preferences_dialog.hpp"
 #include "preview_render_host.hpp"
 #include "qt_clipboard.hpp"
 #include "theme_manager.hpp"
@@ -25,6 +26,7 @@
 #include "iota/editor_core/document_store.hpp"
 #include "iota/editor_core/selection_model.hpp"
 #include "iota/editor_core/transport_controller.hpp"
+#include "iota/preset_io/project_manager.hpp"
 
 #include <QElapsedTimer>
 #include <QMainWindow>
@@ -43,6 +45,7 @@ class QWidget;
 
 namespace iota::studio_qt {
 
+class AssetBrowserPanel;
 class HierarchyPanel;
 class PropertyInspectorWidget;
 class TimelineStripWidget;
@@ -78,6 +81,8 @@ class StudioMainWindow : public QMainWindow {
 
   void actionNewProject();
   void actionOpenProject();
+  void actionOpenProjectManager();
+  void actionOpenPreferences();
   void actionOpenAudio();
   void actionLoadTestTone();
   void actionSaveProject();
@@ -95,8 +100,11 @@ class StudioMainWindow : public QMainWindow {
   void onRenderTick();
   void saveWindowSettings() const;
   void restoreWindowSettings();
+  void recordProjectInLibrary(const std::filesystem::path& path);
 
   ThemeManager& theme_;
+  StudioPreferences prefs_;
+  iota::preset_io::ProjectLibrary projectLibrary_;
 
   // Phase 0 UI-independent services
   iota::editor_core::DocumentStore document_;
@@ -116,6 +124,7 @@ class StudioMainWindow : public QMainWindow {
   std::vector<QPointer<QWidget>> secondaryViewports_;
 
   HierarchyPanel* hierarchyPanel_ = nullptr;
+  AssetBrowserPanel* assetBrowserPanel_ = nullptr;
   PropertyInspectorWidget* inspectorPanel_ = nullptr;
   TimelineStripWidget* timelineStrip_ = nullptr;
   QComboBox* compCombo_ = nullptr;

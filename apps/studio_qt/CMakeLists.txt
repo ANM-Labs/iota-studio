@@ -37,6 +37,12 @@ add_executable(iota_studio_qt
   src/scrub_spin_box.cpp
   src/property_inspector_widget.hpp
   src/property_inspector_widget.cpp
+  src/asset_browser_panel.hpp
+  src/asset_browser_panel.cpp
+  src/project_manager_dialog.hpp
+  src/project_manager_dialog.cpp
+  src/preferences_dialog.hpp
+  src/preferences_dialog.cpp
   src/studio_main_window.hpp
   src/studio_main_window.cpp
 )

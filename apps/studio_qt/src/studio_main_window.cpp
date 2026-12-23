@@ -15,7 +15,9 @@
 
 #include "studio_main_window.hpp"
 
+#include "asset_browser_panel.hpp"
 #include "hierarchy_panel.hpp"
+#include "project_manager_dialog.hpp"
 #include "property_inspector_widget.hpp"
 #include "svg_icon_engine.hpp"
 #include "timeline_strip_widget.hpp"
@@ -82,6 +84,11 @@ StudioMainWindow::StudioMainWindow(ThemeManager& themeManager, QWidget* parent)
     : QMainWindow(parent), theme_(themeManager) {
   setWindowTitle(QStringLiteral("Iota Studio"));
   resize(1440, 900);
+  prefs_.load();
+  previewWidth_ = prefs_.defaultPreviewWidth;
+  previewHeight_ = prefs_.defaultPreviewHeight;
+  targetFps_ = prefs_.defaultTargetFps;
+  projectLibrary_.load(iota::preset_io::ProjectLibrary::defaultRegistryPath());
 
   const QString iconPath = QCoreApplication::applicationDirPath() + QStringLiteral("/assets/icon.png");
   if (QFileInfo::exists(iconPath)) {
@@ -233,6 +240,22 @@ void StudioMainWindow::setupUi() {
   dockManager_->registerPanel(QStringLiteral("project"), QStringLiteral("Project"),
                               hierarchyPanel_, Qt::LeftDockWidgetArea, true);
 
+  // Left dock (tabified): Asset Browser
+  assetBrowserPanel_ = new AssetBrowserPanel(&document_.project(), &selection_, this);
+  connect(assetBrowserPanel_, &AssetBrowserPanel::assetsChanged, this,
+          [this](const QString& undoLabel, bool invalidateAssets) {
+            if (invalidateAssets) renderHost_.invalidateLocalAssets();
+            document_.commitSnapshot(undoLabel.toStdString());
+            refreshInspectorSummary();
+            refreshCommandStates();
+          });
+  connect(assetBrowserPanel_, &AssetBrowserPanel::statusMessage, this, [this](const QString& msg) {
+    statusBar()->showMessage(msg, 3000);
+  });
+  dockManager_->registerPanel(QStringLiteral("assets"), QStringLiteral("Assets"),
+                              assetBrowserPanel_, Qt::LeftDockWidgetArea, true);
+  dockManager_->tabifyPanels(QStringLiteral("project"), QStringLiteral("assets"));
+
   // Right dock: Schema-driven Property Inspector
   inspectorPanel_ = new PropertyInspectorWidget(&document_.project(), &selection_, this);
   connect(inspectorPanel_, &PropertyInspectorWidget::propertyModified, this,
@@ -274,6 +297,9 @@ void StudioMainWindow::setupMenusAndToolbar() {
   auto* actOpen = fileMenu->addAction(makeTintedIcon(theme_, IconId::Open), QStringLiteral("&Open Project..."));
   actOpen->setShortcut(QKeySequence::Open);
   connect(actOpen, &QAction::triggered, this, [this]() { commands_.execute(kFileOpen); });
+
+  auto* actProjMgr = fileMenu->addAction(QStringLiteral("Project &Manager..."));
+  connect(actProjMgr, &QAction::triggered, this, [this]() { actionOpenProjectManager(); });
 
   auto* actOpenAudio = fileMenu->addAction(QStringLiteral("Open &Audio..."));
   connect(actOpenAudio, &QAction::triggered, this, [this]() { actionOpenAudio(); });
@@ -324,6 +350,10 @@ void StudioMainWindow::setupMenusAndToolbar() {
   auto* actResetSim = editMenu->addAction(makeTintedIcon(theme_, IconId::ResetSim),
                                           QStringLiteral("Reset &Simulation"));
   connect(actResetSim, &QAction::triggered, this, [this]() { actionResetSimulation(); });
+
+  auto* actPrefs = editMenu->addAction(QStringLiteral("&Preferences..."));
+  actPrefs->setShortcut(QKeySequence::Preferences);
+  connect(actPrefs, &QAction::triggered, this, [this]() { actionOpenPreferences(); });
 
   auto* playMenu = menuBar()->addMenu(QStringLiteral("&Playback"));
   actPlayPause_ = playMenu->addAction(makeTintedIcon(theme_, IconId::Play), QStringLiteral("&Play / Pause"));
@@ -545,8 +575,49 @@ bool StudioMainWindow::openProjectFile(const std::filesystem::path& path) {
   refreshInspectorSummary();
   refreshWindowTitle();
   refreshCommandStates();
+  recordProjectInLibrary(path);
   statusBar()->showMessage(QStringLiteral("Opened %1").arg(QString::fromStdString(iota::core::pathFilenameUtf8(path))), 4000);
   return true;
+}
+
+void StudioMainWindow::recordProjectInLibrary(const std::filesystem::path& path) {
+  if (path.empty()) return;
+  iota::preset_io::RecentProjectEntry entry;
+  entry.name = document_.project().metadata.name;
+  if (entry.name.empty()) entry.name = iota::core::pathStemUtf8(path);
+  entry.path = iota::core::pathToUtf8(path);
+  entry.compositionCount = static_cast<int>(document_.project().compositions.size());
+  entry.assetCount = static_cast<int>(document_.project().localAssets.size());
+  projectLibrary_.recordOpened(std::move(entry));
+  projectLibrary_.save(iota::preset_io::ProjectLibrary::defaultRegistryPath());
+}
+
+void StudioMainWindow::actionOpenProjectManager() {
+  ProjectManagerDialog dlg(projectLibrary_, this);
+  if (dlg.exec() != QDialog::Accepted) return;
+  if (auto p = dlg.selectedOpenPath()) {
+    openProjectFile(*p);
+  } else if (auto proj = dlg.createdProject()) {
+    document_.resetProject(std::move(*proj), {}, true);
+    previewWidth_ = document_.project().metadata.previewWidth;
+    previewHeight_ = document_.project().metadata.previewHeight;
+    targetFps_ = document_.project().metadata.targetFps;
+    selection_.selectComposition(0);
+    viewportTarget_.viewportCompLocked = false;
+    if (!document_.project().compositions.empty()) {
+      viewportTarget_.viewportCompId = document_.project().compositions[0].id;
+    }
+    refreshCompositionViews();
+    refreshInspectorSummary();
+    refreshWindowTitle();
+    refreshCommandStates();
+  }
+}
+
+void StudioMainWindow::actionOpenPreferences() {
+  PreferencesDialog dlg(theme_, prefs_, this);
+  dlg.exec();
+  refreshInspectorSummary();
 }
 
 void StudioMainWindow::refreshWindowTitle() {
@@ -562,6 +633,9 @@ void StudioMainWindow::refreshCompositionViews(bool reloadHierarchy) {
 
   if (reloadHierarchy && hierarchyPanel_) {
     hierarchyPanel_->refreshFromModel(true);
+  }
+  if (reloadHierarchy && assetBrowserPanel_) {
+    assetBrowserPanel_->refreshAssets();
   }
 
   if (compCombo_) {
@@ -718,6 +792,7 @@ void StudioMainWindow::actionSaveProject() {
   if (!document_.saveToFile(document_.currentPath(), previewWidth_, previewHeight_, targetFps_, &err)) {
     QMessageBox::warning(this, QStringLiteral("Save Failed"), QString::fromStdString(err));
   } else {
+    recordProjectInLibrary(document_.currentPath());
     statusBar()->showMessage(QStringLiteral("Saved project"), 3000);
   }
 }
@@ -728,9 +803,11 @@ void StudioMainWindow::actionSaveProjectAs() {
       QStringLiteral("Iota Project (*.iota);;All Files (*)"));
   if (chosen.isEmpty()) return;
   std::string err;
-  if (!document_.saveToFile(iota::core::pathFromUtf8(chosen.toStdString()), previewWidth_, previewHeight_, targetFps_, &err)) {
+  const auto target = iota::core::pathFromUtf8(chosen.toStdString());
+  if (!document_.saveToFile(target, previewWidth_, previewHeight_, targetFps_, &err)) {
     QMessageBox::warning(this, QStringLiteral("Save Failed"), QString::fromStdString(err));
   } else {
+    recordProjectInLibrary(target);
     statusBar()->showMessage(QStringLiteral("Saved %1").arg(QFileInfo(chosen).fileName()), 3000);
   }
 }
@@ -862,7 +939,7 @@ void StudioMainWindow::onRenderTick() {
   timing.dt = dt;
   timing.totalTimeSec = transport_.totalTimeSec();
   timing.playAccumTimeSec = transport_.playAccumTimeSec();
-  timing.fxaaEnabled = true;
+  timing.fxaaEnabled = prefs_.fxaaEnabled;
   timing.fpsStat = static_cast<float>(targetFps_);
   if (compIdx >= 0 && compIdx < static_cast<int>(proj.compositions.size())) {
     timing.targetCompositionId = proj.compositions[static_cast<size_t>(compIdx)].id;
