@@ -37,6 +37,8 @@ add_executable(iota_studio_qt
   src/scrub_spin_box.cpp
   src/property_inspector_widget.hpp
   src/property_inspector_widget.cpp
+  src/sound_keys_widget.hpp
+  src/sound_keys_widget.cpp
   src/asset_browser_panel.hpp
   src/asset_browser_panel.cpp
   src/project_manager_dialog.hpp

@@ -56,6 +56,7 @@ namespace iota::studio_qt {
 class AssetBrowserPanel;
 class HierarchyPanel;
 class PropertyInspectorWidget;
+class SoundKeysWidget;
 class TimelineStripWidget;
 class ViewportGLWidget;
 class WorkspaceDockManager;
@@ -142,6 +143,7 @@ class StudioMainWindow : public QMainWindow {
   HierarchyPanel* hierarchyPanel_ = nullptr;
   AssetBrowserPanel* assetBrowserPanel_ = nullptr;
   PropertyInspectorWidget* inspectorPanel_ = nullptr;
+  SoundKeysWidget* soundKeysPanel_ = nullptr;
   TimelineStripWidget* timelineStrip_ = nullptr;
   QComboBox* compCombo_ = nullptr;
   QToolButton* lockPinBtn_ = nullptr;

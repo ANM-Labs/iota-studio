@@ -19,6 +19,7 @@
 #include "hierarchy_panel.hpp"
 #include "project_manager_dialog.hpp"
 #include "property_inspector_widget.hpp"
+#include "sound_keys_widget.hpp"
 #include "svg_icon_engine.hpp"
 #include "timeline_strip_widget.hpp"
 #include "viewport_gl_widget.hpp"
@@ -296,6 +297,27 @@ void StudioMainWindow::setupUi() {
           });
   dockManager_->registerPanel(QStringLiteral("inspector"), QStringLiteral("Inspector"),
                               inspectorPanel_, Qt::RightDockWidgetArea, true);
+
+  // Right dock (tabified): SoundKeys panel
+  soundKeysPanel_ = new SoundKeysWidget(&document_.project(), &selection_, this);
+  connect(soundKeysPanel_, &SoundKeysWidget::soundKeysModified, this,
+          [this](bool liveOnly, const QString& undoLabel) {
+            if (!liveOnly) {
+              document_.commitSnapshot(undoLabel.toStdString());
+              refreshCommandStates();
+            } else {
+              document_.setDirty(true);
+            }
+          });
+  connect(soundKeysPanel_, &SoundKeysWidget::requestAddSoundKeysLayer, this, [this]() {
+    if (hierarchyPanel_) {
+      hierarchyPanel_->actionAddLayer(iota::model::ElementType::SoundKeys);
+      soundKeysPanel_->refreshFromProject();
+    }
+  });
+  dockManager_->registerPanel(QStringLiteral("soundkeys"), QStringLiteral("SoundKeys"),
+                              soundKeysPanel_, Qt::RightDockWidgetArea, true);
+  dockManager_->tabifyPanels(QStringLiteral("inspector"), QStringLiteral("soundkeys"));
 
   // Bottom dock: Token-painted Timeline strip
   timelineStrip_ = new TimelineStripWidget(this);
@@ -603,6 +625,9 @@ void StudioMainWindow::applyThemeTokens(const EditorSurfaceTokens& tokens) {
   if (inspectorPanel_) {
     inspectorPanel_->setSurfaceTokens(tokens);
   }
+  if (soundKeysPanel_) {
+    soundKeysPanel_->setSurfaceTokens(tokens);
+  }
   updatePlayButtonVisual();
   if (lockPinBtn_) {
     lockPinBtn_->setIcon(makeTintedIcon(theme_, viewportTarget_.viewportCompLocked ? IconId::Lock : IconId::Unlock));
@@ -780,6 +805,9 @@ void StudioMainWindow::refreshInspectorSummary() {
           .arg(renderHost_.gpuDeviceName())
           .arg(renderHost_.glVersionString()));
   inspectorPanel_->rebuild();
+  if (soundKeysPanel_) {
+    soundKeysPanel_->refreshFromProject();
+  }
 }
 
 void StudioMainWindow::refreshCommandStates() {
@@ -1074,6 +1102,9 @@ void StudioMainWindow::onRenderTick() {
   if (nowNs - lastLabelUpdateNs_ >= 66'000'000) {
     lastLabelUpdateNs_ = nowNs;
     updateTimecodeAndHud();
+    if (soundKeysPanel_ && soundKeysPanel_->isVisible()) {
+      soundKeysPanel_->updateLiveStats(renderHost_.lastStats());
+    }
   }
 #ifdef IOTA_ENABLE_MCP
   pollMcpLiveBridge();
