@@ -187,6 +187,67 @@ bool PreviewRenderHost::readLastFrameRgba(int& outW,
   return device_->readRenderTargetRgba(rt, outW, outH, outRgba, flipVertical);
 }
 
+bool PreviewRenderHost::renderPreviewRgba(const iota::model::Project& project,
+                                          const iota::audio::AudioEngine& audio,
+                                          int width,
+                                          int height,
+                                          double timeSec,
+                                          int preRollFrames,
+                                          bool fxaa,
+                                          float visOffsetMs,
+                                          int targetFps,
+                                          int& outW,
+                                          int& outH,
+                                          std::vector<uint8_t>& outRgba,
+                                          iota::engine::RenderFrameStats& outStats,
+                                          std::string* outError,
+                                          std::string targetCompositionId) {
+  if (!initialized_ || !device_) {
+    if (outError) *outError = "PreviewRenderHost is not initialized.";
+    return false;
+  }
+  const int w = std::clamp(width > 0 ? width : 1280, 64, 4096);
+  const int h = std::clamp(height > 0 ? height : 720, 64, 4096);
+  const int roll = std::clamp(preRollFrames, 0, 120);
+  const int safeFps = std::clamp(targetFps, 15, 120);
+  const float dt = 1.0f / static_cast<float>(safeFps);
+  const double tTarget = std::max(0.0, timeSec);
+
+  ScopedCurrent guard(context_, surface_);
+  if (!guard.active) {
+    if (outError) *outError = "Failed to make PreviewRenderHost OpenGL context current.";
+    return false;
+  }
+
+  releaseFenceLocked();
+  renderer_.resetSimulation();
+  iota::rhi::RenderTargetHandle finalRt{};
+  for (int i = -roll; i <= 0; ++i) {
+    const double tFrame = std::max(0.0, tTarget + static_cast<double>(i) * dt);
+    iota::engine::FrameTiming timing;
+    timing.dt = dt;
+    timing.totalTimeSec = tFrame;
+    timing.playAccumTimeSec = tFrame;
+    timing.isExporting = true;
+    timing.visOffsetMs = visOffsetMs;
+    timing.fxaaEnabled = fxaa;
+    timing.fpsStat = static_cast<float>(safeFps);
+    timing.targetCompositionId = targetCompositionId;
+
+    finalRt = renderer_.renderFrame(project, audio, timing, w, h, {}, &outStats);
+    if (!finalRt) {
+      if (outError) *outError = "SceneRenderer returned null render target.";
+      return false;
+    }
+  }
+
+  if (!device_->readRenderTargetRgba(finalRt, outW, outH, outRgba, true) || outW != w || outH != h) {
+    if (outError) *outError = "Failed to read rendered preview framebuffer.";
+    return false;
+  }
+  return true;
+}
+
 void PreviewRenderHost::invalidateLocalAssets() {
   if (!initialized_) return;
   ScopedCurrent guard(context_, surface_);

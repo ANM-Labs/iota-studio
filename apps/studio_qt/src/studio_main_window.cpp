@@ -29,6 +29,14 @@
 #include "iota/editor_core/edit_commands.hpp"
 #include "iota/model/scene.hpp"
 #include "iota/preset_io/preset_io.hpp"
+#ifdef IOTA_ENABLE_VIDEO_EXPORT
+#include "export_video_dialog.hpp"
+#endif
+#ifdef IOTA_ENABLE_MCP
+#include "iota/editor_core/live_bridge_target.hpp"
+#include "iota/mcp/mcp_server.hpp"
+#include "iota/mcp/png_encode.hpp"
+#endif
 
 #include <QAction>
 #include <QActionGroup>
@@ -45,6 +53,8 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QProgressBar>
+#include <QPushButton>
 #include <QSettings>
 #include <QStatusBar>
 #include <QToolBar>
@@ -146,6 +156,13 @@ StudioMainWindow::~StudioMainWindow() {
   }
   secondaryViewports_.clear();
   audio_.pause();
+#ifdef IOTA_ENABLE_MCP
+  mcpBridgeHost_.stop();
+#endif
+#ifdef IOTA_ENABLE_VIDEO_EXPORT
+  exportRunner_.cancel();
+  exportRunner_.waitForFinished();
+#endif
   renderHost_.shutdown();
 }
 
@@ -160,6 +177,13 @@ void StudioMainWindow::closeEvent(QCloseEvent* event) {
       }
     }
     audio_.pause();
+#ifdef IOTA_ENABLE_MCP
+    mcpBridgeHost_.stop();
+#endif
+#ifdef IOTA_ENABLE_VIDEO_EXPORT
+    exportRunner_.cancel();
+    exportRunner_.waitForFinished();
+#endif
     renderHost_.shutdown();
   }
   QMainWindow::closeEvent(event);
@@ -284,6 +308,41 @@ void StudioMainWindow::setupUi() {
 
   statusStatsLabel_ = new QLabel(this);
   statusBar()->addPermanentWidget(statusStatsLabel_);
+
+#ifdef IOTA_ENABLE_VIDEO_EXPORT
+  exportProgressBar_ = new QProgressBar(this);
+  exportProgressBar_->setMaximumWidth(180);
+  exportProgressBar_->setVisible(false);
+  exportCancelBtn_ = new QPushButton(QStringLiteral("Cancel Export"), this);
+  exportCancelBtn_->setVisible(false);
+  connect(exportCancelBtn_, &QPushButton::clicked, this, [this]() {
+    exportRunner_.cancel();
+  });
+  statusBar()->addPermanentWidget(exportProgressBar_);
+  statusBar()->addPermanentWidget(exportCancelBtn_);
+
+  connect(&exportRunner_, &ExportRenderRunner::progressChanged, this,
+          [this](int enc, int total, const QString& encName) {
+            if (exportProgressBar_) {
+              exportProgressBar_->setVisible(true);
+              exportProgressBar_->setRange(0, std::max(1, total));
+              exportProgressBar_->setValue(enc);
+              exportProgressBar_->setFormat(QStringLiteral("%p% (%1/%2) %3").arg(enc).arg(total).arg(encName));
+            }
+            if (exportCancelBtn_) exportCancelBtn_->setVisible(true);
+          });
+  connect(&exportRunner_, &ExportRenderRunner::finished, this,
+          [this](bool ok, const QString& msg, const QString& outPath) {
+            if (exportProgressBar_) exportProgressBar_->setVisible(false);
+            if (exportCancelBtn_) exportCancelBtn_->setVisible(false);
+            statusBar()->showMessage(msg, 6000);
+            if (!ok && msg != QStringLiteral("Export cancelled.")) {
+              QMessageBox::warning(this, QStringLiteral("Export Failed"), msg);
+            } else if (ok) {
+              statusBar()->showMessage(msg + QStringLiteral(" -> ") + outPath, 8000);
+            }
+          });
+#endif
 }
 
 void StudioMainWindow::setupMenusAndToolbar() {
@@ -315,6 +374,12 @@ void StudioMainWindow::setupMenusAndToolbar() {
   auto* actSaveAs = fileMenu->addAction(QStringLiteral("Save Project &As..."));
   actSaveAs->setShortcut(QKeySequence::SaveAs);
   connect(actSaveAs, &QAction::triggered, this, [this]() { commands_.execute(kFileSaveAs); });
+
+#ifdef IOTA_ENABLE_VIDEO_EXPORT
+  auto* actExport = fileMenu->addAction(QStringLiteral("&Export Video..."));
+  actExport->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+E")));
+  connect(actExport, &QAction::triggered, this, [this]() { actionExportVideo(); });
+#endif
 
   fileMenu->addSeparator();
   auto* actQuit = fileMenu->addAction(QStringLiteral("&Quit"));
@@ -426,6 +491,21 @@ void StudioMainWindow::setupMenusAndToolbar() {
   auto* helpMenu = menuBar()->addMenu(QStringLiteral("&Help"));
   auto* actAbout = helpMenu->addAction(QStringLiteral("&About Iota Studio"));
   connect(actAbout, &QAction::triggered, this, [this]() { showAboutDialog(); });
+
+#ifdef IOTA_ENABLE_MCP
+  auto* mcpMenu = menuBar()->addMenu(QStringLiteral("&MCP"));
+  actMcpToggle_ = mcpMenu->addAction(QStringLiteral("Enable &Live Bridge"));
+  actMcpToggle_->setCheckable(true);
+  connect(actMcpToggle_, &QAction::triggered, this, [this](bool enable) {
+    if (enable) {
+      if (!enableMcpLiveBridge()) {
+        actMcpToggle_->setChecked(false);
+      }
+    } else {
+      disableMcpLiveBridge(QStringLiteral("MCP Live Bridge disabled"));
+    }
+  });
+#endif
 
   // Main toolbar
   auto* tb = addToolBar(QStringLiteral("Main Toolbar"));
@@ -835,6 +915,34 @@ void StudioMainWindow::actionResetSimulation() {
   statusBar()->showMessage(QStringLiteral("Simulation reset"), 2000);
 }
 
+void StudioMainWindow::actionExportVideo() {
+#ifdef IOTA_ENABLE_VIDEO_EXPORT
+  if (exportRunner_.isRunning()) {
+    QMessageBox::information(this, QStringLiteral("Export In Progress"),
+                             QStringLiteral("An export is already running in the background."));
+    return;
+  }
+  ExportVideoDialog dlg(document_.project(), audio_.durationSeconds(),
+                        previewWidth_, previewHeight_, targetFps_, prefs_.fxaaEnabled, this);
+  if (dlg.exec() != QDialog::Accepted) return;
+
+  QString err;
+  // Pass an O(1) CoW snapshot of Project; editing and viewport churn stay completely safe!
+  if (!exportRunner_.startExport(document_.project(), audio_, dlg.settings(),
+                                 document_.currentPath(), dlg.probedCapabilities(), &err)) {
+    QMessageBox::warning(this, QStringLiteral("Export Failed"), err);
+    return;
+  }
+  if (exportProgressBar_) {
+    exportProgressBar_->setVisible(true);
+    exportProgressBar_->setRange(0, 0);
+    exportProgressBar_->setFormat(QStringLiteral("Starting export..."));
+  }
+  if (exportCancelBtn_) exportCancelBtn_->setVisible(true);
+  statusBar()->showMessage(QStringLiteral("Background export started (independent GL context)"), 4000);
+#endif
+}
+
 void StudioMainWindow::actionEditCommand(const std::string& commandId) {
   using namespace iota::editor_core;
   auto& proj = document_.project();
@@ -967,7 +1075,168 @@ void StudioMainWindow::onRenderTick() {
     lastLabelUpdateNs_ = nowNs;
     updateTimecodeAndHud();
   }
+#ifdef IOTA_ENABLE_MCP
+  pollMcpLiveBridge();
+#endif
 }
+
+#ifdef IOTA_ENABLE_MCP
+class QtLiveBridgeHost final : public iota::editor_core::ILiveBridgeHost {
+ public:
+  explicit QtLiveBridgeHost(StudioMainWindow& win) noexcept : win_(win) {}
+
+  int previewWidth() const noexcept override { return win_.previewWidth_; }
+  int previewHeight() const noexcept override { return win_.previewHeight_; }
+  int targetFps() const noexcept override { return win_.targetFps_; }
+  double visOffsetMs() const noexcept override { return 0.0; }
+
+  void setPreviewMetrics(int width, int height, int fps) override {
+    if (width > 0) win_.previewWidth_ = width;
+    if (height > 0) win_.previewHeight_ = height;
+    if (fps > 0) win_.targetFps_ = fps;
+  }
+
+  void setProjectBasePath(const std::filesystem::path& path) override {
+    win_.renderHost_.setProjectBasePath(path);
+  }
+  void setMcpOriginalProjectPath(const std::filesystem::path& path) override {
+    win_.mcpOriginalProjectPath_ = path;
+  }
+  void applyProjectMetadata(const iota::model::ProjectMetadata& meta) override {
+    if (meta.previewWidth >= 64 && meta.previewHeight >= 64) {
+      win_.previewWidth_ = meta.previewWidth;
+      win_.previewHeight_ = meta.previewHeight;
+    }
+    if (meta.targetFps >= 15 && meta.targetFps <= 120) {
+      win_.targetFps_ = meta.targetFps;
+    }
+  }
+  void onProjectReplaced() override {
+    win_.selection_.selectComposition(0);
+    win_.renderHost_.invalidateLocalAssets();
+    win_.renderHost_.resetSimulation();
+    win_.refreshCompositionViews(true);
+    win_.refreshInspectorSummary();
+  }
+  void onBeforeCommitEdit(bool invalidateAssets, bool resetSim) override {
+    win_.selection_.clampToProject(win_.document_.project());
+    if (invalidateAssets) win_.renderHost_.invalidateLocalAssets();
+    if (resetSim) win_.renderHost_.resetSimulation();
+  }
+  void pushUndoState(const std::string& label) override {
+    win_.document_.commitSnapshot(label);
+    win_.refreshCompositionViews(true);
+    win_.refreshInspectorSummary();
+    win_.refreshCommandStates();
+  }
+  void performUndo() override { win_.actionUndo(); }
+  void performRedo() override { win_.actionRedo(); }
+  void recordProjectInLibrary(const std::filesystem::path& path) override {
+    win_.recordProjectInLibrary(path);
+  }
+  void updateWindowTitle() override { win_.refreshWindowTitle(); }
+  void setStatusMessage(const std::string& message) override {
+    win_.statusBar()->showMessage(QString::fromStdString(message), 4000);
+  }
+
+  bool renderPreviewPng(int width,
+                        int height,
+                        double timeSec,
+                        int preRollFrames,
+                        bool fxaa,
+                        std::vector<uint8_t>& outPng,
+                        iota::engine::RenderFrameStats& outStats,
+                        std::string* outError,
+                        std::string targetCompositionId) override {
+    int rw = 0;
+    int rh = 0;
+    std::vector<uint8_t> rgba;
+    if (!win_.renderHost_.renderPreviewRgba(
+            win_.document_.project(), win_.audio_, width, height, timeSec,
+            preRollFrames, fxaa, 0.0f, win_.targetFps_, rw, rh, rgba, outStats,
+            outError, std::move(targetCompositionId))) {
+      return false;
+    }
+    outPng = iota::mcp::encodeRgbaToPng(rw, rh, rgba);
+    if (outPng.empty()) {
+      if (outError) *outError = "PNG compression failed.";
+      return false;
+    }
+    return true;
+  }
+
+  bool exportVideo(const iota::export_video::ExportSettings& settings,
+                   std::string* outError,
+                   std::string* /*outEncoderUsed*/,
+                   bool* /*outUsedFallback*/,
+                   std::string* /*outFallbackNotice*/) override {
+#ifdef IOTA_ENABLE_VIDEO_EXPORT
+    QString err;
+    if (!win_.exportRunner_.startExport(win_.document_.project(), win_.audio_, settings,
+                                        win_.document_.currentPath(), std::nullopt, &err)) {
+      if (outError) *outError = err.toStdString();
+      return false;
+    }
+    win_.exportRunner_.waitForFinished();
+    return true;
+#else
+    (void)settings;
+    if (outError) *outError = "Video export is disabled in this build.";
+    return false;
+#endif
+  }
+
+ private:
+  StudioMainWindow& win_;
+};
+
+bool StudioMainWindow::enableMcpLiveBridge() {
+  if (mcpBridgeHost_.isListening()) return true;
+  std::filesystem::path origPath;
+  std::filesystem::path copyPath;
+  std::string saveErr;
+  if (!iota::editor_core::prepareMcpWorkingCopy(
+          document_, previewWidth_, previewHeight_, targetFps_, origPath, copyPath, &saveErr)) {
+    statusBar()->showMessage(QStringLiteral("Failed to create MCP working copy: %1")
+                                 .arg(QString::fromStdString(saveErr)), 5000);
+    return false;
+  }
+  if (!origPath.empty()) {
+    mcpOriginalProjectPath_ = origPath;
+    renderHost_.setProjectBasePath(document_.currentPath());
+    recordProjectInLibrary(copyPath);
+  }
+  document_.commitSnapshot("Before MCP Live Bridge");
+  if (!mcpBridgeHost_.start()) {
+    statusBar()->showMessage(QStringLiteral("Failed to start MCP Live Bridge listener."), 5000);
+    return false;
+  }
+  refreshWindowTitle();
+  statusBar()->showMessage(QStringLiteral("MCP Live Bridge enabled"), 4000);
+  return true;
+}
+
+void StudioMainWindow::disableMcpLiveBridge(const QString& reason) {
+  mcpBridgeHost_.stop();
+  mcpOriginalProjectPath_.clear();
+  refreshWindowTitle();
+  if (!reason.isEmpty()) {
+    statusBar()->showMessage(reason, 4000);
+  }
+}
+
+void StudioMainWindow::pollMcpLiveBridge() {
+  if (!mcpBridgeHost_.isListening()) return;
+  QtLiveBridgeHost host(*this);
+  iota::editor_core::LiveBridgeTarget target(document_, transport_, audio_, host);
+  const uint64_t handled = mcpBridgeHost_.requestsHandled();
+  mcpBridgeHost_.pollAndDispatch(
+      [&](const nlohmann::json& req) {
+        return iota::mcp::executeTargetBridgeRequest(target, req, handled);
+      },
+      8);
+}
+#endif
 
 void StudioMainWindow::saveWindowSettings() const {
   QSettings settings(kSettingsOrg, kSettingsApp);

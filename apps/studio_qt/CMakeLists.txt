@@ -47,6 +47,15 @@ add_executable(iota_studio_qt
   src/studio_main_window.cpp
 )
 
+if(IOTA_ENABLE_VIDEO_EXPORT)
+  target_sources(iota_studio_qt PRIVATE
+    src/export_render_runner.hpp
+    src/export_render_runner.cpp
+    src/export_video_dialog.hpp
+    src/export_video_dialog.cpp
+  )
+endif()
+
 set_target_properties(iota_studio_qt PROPERTIES
   AUTOMOC ON
 )

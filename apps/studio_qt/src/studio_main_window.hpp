@@ -27,6 +27,12 @@
 #include "iota/editor_core/selection_model.hpp"
 #include "iota/editor_core/transport_controller.hpp"
 #include "iota/preset_io/project_manager.hpp"
+#ifdef IOTA_ENABLE_VIDEO_EXPORT
+#include "export_render_runner.hpp"
+#endif
+#ifdef IOTA_ENABLE_MCP
+#include "iota/mcp/live_bridge.hpp"
+#endif
 
 #include <QElapsedTimer>
 #include <QMainWindow>
@@ -39,6 +45,8 @@
 class QAction;
 class QComboBox;
 class QLabel;
+class QProgressBar;
+class QPushButton;
 class QToolButton;
 class QTreeWidget;
 class QWidget;
@@ -87,6 +95,7 @@ class StudioMainWindow : public QMainWindow {
   void actionLoadTestTone();
   void actionSaveProject();
   void actionSaveProjectAs();
+  void actionExportVideo();
   void actionUndo();
   void actionRedo();
   void actionEditCommand(const std::string& commandId);
@@ -101,6 +110,13 @@ class StudioMainWindow : public QMainWindow {
   void saveWindowSettings() const;
   void restoreWindowSettings();
   void recordProjectInLibrary(const std::filesystem::path& path);
+#ifdef IOTA_ENABLE_MCP
+  bool enableMcpLiveBridge();
+  void disableMcpLiveBridge(const QString& reason = {});
+  void pollMcpLiveBridge();
+#endif
+
+  friend class QtLiveBridgeHost;
 
   ThemeManager& theme_;
   StudioPreferences prefs_;
@@ -132,6 +148,16 @@ class StudioMainWindow : public QMainWindow {
   QComboBox* resCombo_ = nullptr;
   QLabel* timecodeLabel_ = nullptr;
   QLabel* statusStatsLabel_ = nullptr;
+#ifdef IOTA_ENABLE_VIDEO_EXPORT
+  ExportRenderRunner exportRunner_;
+  QProgressBar* exportProgressBar_ = nullptr;
+  QPushButton* exportCancelBtn_ = nullptr;
+#endif
+#ifdef IOTA_ENABLE_MCP
+  iota::mcp::LiveBridgeHost mcpBridgeHost_;
+  std::filesystem::path mcpOriginalProjectPath_;
+  QAction* actMcpToggle_ = nullptr;
+#endif
 
   QAction* actUndo_ = nullptr;
   QAction* actRedo_ = nullptr;

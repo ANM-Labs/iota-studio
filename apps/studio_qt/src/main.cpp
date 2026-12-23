@@ -13,23 +13,39 @@
 // See the LICENSE file for the full license text.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "hierarchy_model.hpp"
 #include "preview_render_host.hpp"
+#include "property_inspector_widget.hpp"
 #include "studio_main_window.hpp"
 #include "svg_icon_engine.hpp"
 #include "theme_manager.hpp"
 #include "viewport_gl_widget.hpp"
+#ifdef IOTA_ENABLE_VIDEO_EXPORT
+#include "export_render_runner.hpp"
+#endif
 
 #include "iota/audio/audio_decoder.hpp"
 #include "iota/audio/audio_engine.hpp"
 #include "iota/core/utf8_path.hpp"
+#include "iota/editor_core/clipboard_service.hpp"
+#include "iota/editor_core/document_store.hpp"
+#include "iota/editor_core/edit_commands.hpp"
+#include "iota/editor_core/property_schema.hpp"
+#include "iota/editor_core/selection_model.hpp"
 #include "iota/model/scene.hpp"
+#ifdef IOTA_ENABLE_MCP
+#include "iota/mcp/png_encode.hpp"
+#endif
 
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QCoreApplication>
+#include <QEventLoop>
 #include <QSurfaceFormat>
 
+#include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -182,6 +198,149 @@ int runGlValidationTest(iota::studio_qt::ThemeManager& theme) {
   return 0;
 }
 
+int runPhase2ValidationTest(iota::studio_qt::ThemeManager& theme) {
+  // 1. HierarchyModel + EditCommands + PropertySchema check
+  iota::editor_core::DocumentStore doc(16);
+  doc.resetProject(iota::model::createStarterProject(), {}, false);
+  iota::editor_core::ElementSelection sel;
+  iota::studio_qt::HierarchyModel hModel(&doc.project());
+  if (hModel.rowCount() <= 0) {
+    std::cerr << "Phase 2 validation failed: empty HierarchyModel\n";
+    return 1;
+  }
+  const int origElems = hModel.rowCount(hModel.indexForComposition(0));
+  sel.selectSingleElement(0, 0);
+  auto dupRes = iota::editor_core::edits::duplicateSelection(doc.project(), sel);
+  if (!dupRes.mutated) {
+    std::cerr << "Phase 2 validation failed: duplicateSelection did not mutate\n";
+    return 1;
+  }
+  doc.commitSnapshot(dupRes.undoLabel);
+  hModel.reloadModel();
+  if (hModel.rowCount(hModel.indexForComposition(0)) != origElems + 1) {
+    std::cerr << "Phase 2 validation failed: HierarchyModel rowCount mismatch after duplicate\n";
+    return 1;
+  }
+  doc.undo();
+  hModel.reloadModel();
+  if (hModel.rowCount(hModel.indexForComposition(0)) != origElems) {
+    std::cerr << "Phase 2 validation failed: undo failed to restore element count\n";
+    return 1;
+  }
+  iota::studio_qt::PropertyInspectorWidget insp(&doc.project(), &sel);
+  insp.setSurfaceTokens(theme.tokens());
+  insp.rebuild();
+
+  // 2. Hidden-viewport MCP preview PNG check
+  iota::audio::AudioEngine audio;
+  if (!audio.loadTrack(iota::audio::createSyntheticSineTrack(110.0f, 2.0, 44100, 0.35f, "P2Val"))) {
+    std::cerr << "Phase 2 validation failed: could not load synthetic audio\n";
+    return 1;
+  }
+  iota::studio_qt::PreviewRenderHost previewHost;
+  std::string err;
+  if (!previewHost.initialize(&err)) {
+    std::cerr << "Phase 2 validation failed: PreviewRenderHost init: " << err << "\n";
+    return 1;
+  }
+#ifdef IOTA_ENABLE_MCP
+  {
+    int rw = 0;
+    int rh = 0;
+    std::vector<uint8_t> rgba;
+    iota::engine::RenderFrameStats st;
+    if (!previewHost.renderPreviewRgba(doc.project(), audio, 320, 180, 0.1, 1, false, 0.0f, 30,
+                                       rw, rh, rgba, st, &err)) {
+      std::cerr << "Phase 2 validation failed: hidden-viewport renderPreviewRgba: " << err << "\n";
+      return 1;
+    }
+    const auto png = iota::mcp::encodeRgbaToPng(rw, rh, rgba);
+    if (png.size() < 8 || png[0] != 0x89 || png[1] != 'P' || png[2] != 'N' || png[3] != 'G') {
+      std::cerr << "Phase 2 validation failed: invalid PNG output\n";
+      return 1;
+    }
+  }
+#endif
+
+  // 3. Concurrent Export Independence (worker thread unshared GL context + viewport churn + live edits)
+#ifdef IOTA_ENABLE_VIDEO_EXPORT
+  {
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto tmpOut = std::filesystem::temp_directory_path() /
+                        ("iota_qt_p2_export_" + std::to_string(stamp) + ".mp4");
+    iota::export_video::ExportSettings settings;
+    settings.outputPath = tmpOut;
+    settings.width = 640;
+    settings.height = 360;
+    settings.fps = 30;
+    settings.videoBitrateKbps = 2500;
+    settings.codec = iota::export_video::VideoCodec::H264;
+    settings.encoderBackend = iota::export_video::VideoEncoderBackend::CpuSoftware;
+    settings.encoderPreset = iota::export_video::EncoderPreset::Fast;
+    settings.startSec = 0.0;
+    settings.endSec = 0.5;
+    settings.preRollFrames = 2;
+    settings.fxaa = false;
+
+    iota::studio_qt::ExportRenderRunner runner;
+    QEventLoop loop;
+    bool exportOk = false;
+    QString exportMsg;
+    QObject::connect(&runner, &iota::studio_qt::ExportRenderRunner::finished, &loop,
+                     [&](bool ok, const QString& msg, const QString&) {
+                       exportOk = ok;
+                       exportMsg = msg;
+                       loop.quit();
+                     });
+
+    QString startErr;
+    if (!runner.startExport(doc.project(), audio, settings, {}, std::nullopt, &startErr)) {
+      std::cerr << "Phase 2 validation failed: startExport: " << startErr.toStdString() << "\n";
+      return 1;
+    }
+
+    // Simultaneously churn viewports & mutate the live project on the GUI thread!
+    for (int i = 0; i < 6 && runner.isRunning(); ++i) {
+      iota::studio_qt::ViewportGLWidget vp;
+      vp.setHost(&previewHost);
+      vp.setSurfaceTokens(theme.tokens());
+      vp.resize(320 + i * 20, 180 + i * 10);
+      vp.show();
+      doc.project().metadata.name = "Concurrent Edit " + std::to_string(i);
+      iota::engine::FrameTiming t;
+      t.dt = 1.0f / 30.0f;
+      t.totalTimeSec = i * 0.05;
+      t.playAccumTimeSec = t.totalTimeSec;
+      previewHost.renderFrame(doc.project(), audio, t, 320, 180);
+      vp.repaint();
+      QCoreApplication::processEvents();
+      vp.hide();
+      QCoreApplication::processEvents();
+    }
+
+    if (runner.isRunning()) {
+      loop.exec();
+    }
+    runner.waitForFinished();
+
+    std::error_code ec;
+    const auto fileSize = std::filesystem::exists(tmpOut, ec) ? std::filesystem::file_size(tmpOut, ec) : 0;
+    std::filesystem::remove(tmpOut, ec);
+
+    if (!exportOk || fileSize < 1024) {
+      std::cerr << "Phase 2 validation failed: concurrent export ok=" << exportOk
+                << " size=" << fileSize << " msg=" << exportMsg.toStdString() << "\n";
+      previewHost.shutdown();
+      return 1;
+    }
+  }
+#endif
+
+  previewHost.shutdown();
+  std::cout << "iota_studio_qt Phase 2 validation passed (hierarchy + inspector + hidden MCP PNG + concurrent export)\n";
+  return 0;
+}
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -203,8 +362,10 @@ int main(int argc, char* argv[]) {
   parser.addHelpOption();
   QCommandLineOption smokeOpt(QStringLiteral("smoke-test"), QStringLiteral("Run headless smoke test."));
   QCommandLineOption glValOpt(QStringLiteral("gl-validation-test"), QStringLiteral("Run OpenGL viewport lifecycle validation."));
+  QCommandLineOption p2ValOpt(QStringLiteral("phase2-validation-test"), QStringLiteral("Run Phase 2 editing, hidden MCP PNG, and concurrent export validation."));
   parser.addOption(smokeOpt);
   parser.addOption(glValOpt);
+  parser.addOption(p2ValOpt);
   parser.addPositionalArgument(QStringLiteral("project"), QStringLiteral("Optional .iota/.viz/.json project to open."));
   parser.process(app);
 
@@ -217,6 +378,9 @@ int main(int argc, char* argv[]) {
   }
   if (parser.isSet(glValOpt)) {
     return runGlValidationTest(theme);
+  }
+  if (parser.isSet(p2ValOpt)) {
+    return runPhase2ValidationTest(theme);
   }
 
   iota::studio_qt::StudioMainWindow win(theme);

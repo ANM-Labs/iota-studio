@@ -57,6 +57,23 @@ class PreviewRenderHost {
 
   bool readLastFrameRgba(int& outW, int& outH, std::vector<uint8_t>& outRgba, bool flipVertical = true);
 
+  /// Deterministic offscreen preview render (used by MCP live bridge even when all viewports are closed).
+  bool renderPreviewRgba(const iota::model::Project& project,
+                         const iota::audio::AudioEngine& audio,
+                         int width,
+                         int height,
+                         double timeSec,
+                         int preRollFrames,
+                         bool fxaa,
+                         float visOffsetMs,
+                         int targetFps,
+                         int& outW,
+                         int& outH,
+                         std::vector<uint8_t>& outRgba,
+                         iota::engine::RenderFrameStats& outStats,
+                         std::string* outError = nullptr,
+                         std::string targetCompositionId = {});
+
   void invalidateLocalAssets();
   void resetSimulation();
   void setProjectBasePath(const std::filesystem::path& path);
