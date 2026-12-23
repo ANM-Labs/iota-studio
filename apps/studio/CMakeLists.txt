@@ -77,6 +77,7 @@ target_link_libraries(iota_studio
     iota_core
     iota_model
     iota_preset_io
+    iota_editor_core
     iota_script
     iota_dsp
     iota_audio

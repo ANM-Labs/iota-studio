@@ -16,6 +16,7 @@
 #pragma once
 
 #include "iota/core/utf8_path.hpp"
+#include "iota/editor_core/document_store.hpp"
 #include "iota/model/scene.hpp"
 
 #include <GLFW/glfw3.h>
@@ -37,18 +38,7 @@ inline constexpr bool kPreferMcpReleaseAsset = false;
 
 inline void convertExternalVideoPathsToPortable(iota::model::Project& proj,
                                                 const std::filesystem::path& projectPath) {
-  for (auto& comp : proj.compositions) {
-    for (auto& el : comp.elements) {
-      if (el.type != iota::model::ElementType::Video) continue;
-      if (auto* ep = el.props.find("videoPath")) {
-        if (const auto* sv = std::get_if<std::string>(&ep->value)) {
-          if (!sv->empty() && sv->rfind("local:", 0) != 0) {
-            ep->value = iota::core::makePortableMediaPath(*sv, projectPath);
-          }
-        }
-      }
-    }
-  }
+  iota::editor_core::DocumentStore::convertExternalVideoPathsToPortable(proj, projectPath);
 }
 
 inline std::vector<uint8_t> readAllBytes(const std::filesystem::path& p) {

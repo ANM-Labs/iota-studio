@@ -1133,12 +1133,12 @@ void EditorApp::drawInspectorPanel() {
         bool diskSizeOk = false;
       };
       static VideoMediaDiskCache sVideoDiskCache;
-      if (sVideoDiskCache.videoPath != curVideoPath || sVideoDiskCache.projectPath != currentProjectPath_) {
+      if (sVideoDiskCache.videoPath != curVideoPath || sVideoDiskCache.projectPath != document_.currentPath()) {
         sVideoDiskCache.videoPath = curVideoPath;
-        sVideoDiskCache.projectPath = currentProjectPath_;
+        sVideoDiskCache.projectPath = document_.currentPath();
         sVideoDiskCache.resolvedDisk =
             (!curVideoPath.empty() && !isLocalVideo)
-                ? iota::core::resolvePortableMediaPath(curVideoPath, currentProjectPath_)
+                ? iota::core::resolvePortableMediaPath(curVideoPath, document_.currentPath())
                 : std::nullopt;
         std::error_code szEc;
         sVideoDiskCache.diskSize =
@@ -1165,9 +1165,9 @@ void EditorApp::drawInspectorPanel() {
                 auto& elems = project_.compositions[static_cast<size_t>(compIdx)].elements;
                 if (elemIdx < 0 || elemIdx >= static_cast<int>(elems.size())) return;
                 const std::string chosenUtf8 = iota::core::pathToUtf8(chosen);
-                const std::string stored = currentProjectPath_.empty()
+                const std::string stored = document_.currentPath().empty()
                                                ? chosenUtf8
-                                               : iota::core::makePortableMediaPath(chosenUtf8, currentProjectPath_);
+                                               : iota::core::makePortableMediaPath(chosenUtf8, document_.currentPath());
                 elems[static_cast<size_t>(elemIdx)].props.setString("videoPath", stored, "asset", "1_video");
                 renderer_.invalidateLocalAssets();
                 pushUndoState("Set Video Source");
@@ -1202,10 +1202,10 @@ void EditorApp::drawInspectorPanel() {
         std::string audioErr;
         if (audio_.loadFile(*resolvedDisk, &audioErr)) {
           const std::string diskUtf8 = iota::core::pathToUtf8(*resolvedDisk);
-          project_.metadata.audioPath = currentProjectPath_.empty()
+          project_.metadata.audioPath = document_.currentPath().empty()
                                             ? diskUtf8
-                                            : iota::core::makePortableMediaPath(diskUtf8, currentProjectPath_);
-          playAccumTimeSec_ = 0.0;
+                                            : iota::core::makePortableMediaPath(diskUtf8, document_.currentPath());
+          transport_.resetPlayAccum(0.0);
           audio_.pause();
           renderer_.resetSimulation();
           pushUndoState("Use Video Audio Track");
@@ -1597,7 +1597,7 @@ void EditorApp::drawInspectorPanel() {
   if (actions.requestSeek) {
     const double gTarget = std::max(0.0, actions.seekTargetLocalSec + compStartSec);
     audio_.seekSeconds(gTarget);
-    playAccumTimeSec_ = gTarget;
+    transport_.resetPlayAccum(gTarget);
     renderer_.resetSimulation();
   }
 

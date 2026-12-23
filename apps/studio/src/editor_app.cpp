@@ -374,10 +374,10 @@ void EditorApp::tickFrame() {
   platform::pollPlatformEvents();
 
 #ifndef __EMSCRIPTEN__
-  if (!isSmokeTest_ && window_ && glfwWindowShouldClose(window_) && projectDirty_) {
+  if (!isSmokeTest_ && window_ && glfwWindowShouldClose(window_) && document_.isDirty()) {
     glfwSetWindowShouldClose(window_, GLFW_FALSE);
     runOrConfirmUnsaved("Exit Iota Studio", [this]() {
-      projectDirty_ = false;
+      document_.setDirty(false);
       if (window_) glfwSetWindowShouldClose(window_, GLFW_TRUE);
     });
   }
@@ -426,10 +426,7 @@ void EditorApp::tickFrame() {
   lastWallTimeSec_ = now;
   lastFrameDtSec_ = std::clamp(rawDt, 0.0005f, 1.0f);
   const float dt = std::clamp(rawDt, 1.0f / 240.0f, 0.1f);
-  totalTimeSec_ += dt;
-  if (audio_.isPlaying()) {
-    playAccumTimeSec_ += dt;
-  }
+  transport_.advanceFrame(dt, audio_.isPlaying());
 
 #ifdef IOTA_ENABLE_VIDEO_EXPORT
   // Progress active offline video export in bounded time slices so GPU encoders run fast and UI stays responsive
@@ -468,21 +465,9 @@ void EditorApp::tickFrame() {
 #ifdef IOTA_ENABLE_MCP
     pollMcpLiveBridge();
 #endif
-    int vpCompIdx = iota::model::resolveMainCompositionIndex(project_);
-    if (!project_.compositions.empty()) {
-      if (viewportCompLocked_) {
-        const int pinnedIdx = iota::model::findCompositionIndexById(project_, viewportCompId_);
-        if (pinnedIdx >= 0) {
-          vpCompIdx = pinnedIdx;
-        } else {
-          viewportCompLocked_ = false;
-          vpCompIdx = std::clamp(timelineState_.activeCompIdx, 0, static_cast<int>(project_.compositions.size()) - 1);
-          viewportCompId_ = project_.compositions[static_cast<size_t>(vpCompIdx)].id;
-        }
-      } else {
-        vpCompIdx = std::clamp(timelineState_.activeCompIdx, 0, static_cast<int>(project_.compositions.size()) - 1);
-        viewportCompId_ = project_.compositions[static_cast<size_t>(vpCompIdx)].id;
-      }
+    int vpCompIdx = viewportTarget_.resolveCompositionIndex(project_, timelineState_.activeCompIdx);
+    if (vpCompIdx < 0) {
+      vpCompIdx = iota::model::resolveMainCompositionIndex(project_);
     }
     const int vpNatW = iota::model::effectiveCompositionWidth(project_, vpCompIdx);
     const int vpNatH = iota::model::effectiveCompositionHeight(project_, vpCompIdx);
@@ -502,22 +487,14 @@ void EditorApp::tickFrame() {
     lastLiveRenderH_ = std::max(64, (static_cast<int>(std::lround(static_cast<float>(vpNatH) * previewScale)) + 1) & ~1);
 
     // Loop playback inside active Work Area (AE B/N region)
-    if (audio_.isPlaying() && project_.metadata.workAreaLoop &&
-        (project_.metadata.workAreaStartSec >= 0.0 || project_.metadata.workAreaEndSec >= 0.0)) {
-      const double waStart = std::max(0.0, project_.metadata.workAreaStartSec);
-      const double waEnd = (project_.metadata.workAreaEndSec >= 0.0)
-                               ? project_.metadata.workAreaEndSec
-                               : audio_.durationSeconds();
-      if (waEnd > waStart + 0.05 && audio_.currentTimeSeconds() >= waEnd) {
-        audio_.seekSeconds(waStart);
-        renderer_.resetSimulation();
-      }
+    if (transport_.enforceWorkAreaLoop(audio_, project_.metadata)) {
+      renderer_.resetSimulation();
     }
 
     iota::engine::FrameTiming timing;
     timing.dt = dt;
-    timing.totalTimeSec = totalTimeSec_;
-    timing.playAccumTimeSec = playAccumTimeSec_;
+    timing.totalTimeSec = transport_.totalTimeSec();
+    timing.playAccumTimeSec = transport_.playAccumTimeSec();
     timing.isExporting = false;
     timing.visOffsetMs = visOffsetMs_;
     timing.fxaaEnabled = fxaaEnabled_;
@@ -911,30 +888,26 @@ void EditorApp::clearTimelineSelection() {
 }
 
 void EditorApp::actionUndo() {
-  if (const auto* snap = undoStack_.undo()) {
-    const bool assetsChanged = !iota::model::localAssetsEqual(project_.localAssets, snap->localAssets);
-    project_ = *snap;
-    if (assetsChanged) {
+  const auto res = document_.undo();
+  if (res.applied) {
+    if (res.assetsChanged) {
       renderer_.invalidateLocalAssets();
     }
     clampSelectionToProject();
     clearTimelineSelection();
-    projectDirty_ = true;
     updateWindowTitle();
     statusBanner_ = "Undo";
   }
 }
 
 void EditorApp::actionRedo() {
-  if (const auto* snap = undoStack_.redo()) {
-    const bool assetsChanged = !iota::model::localAssetsEqual(project_.localAssets, snap->localAssets);
-    project_ = *snap;
-    if (assetsChanged) {
+  const auto res = document_.redo();
+  if (res.applied) {
+    if (res.assetsChanged) {
       renderer_.invalidateLocalAssets();
     }
     clampSelectionToProject();
     clearTimelineSelection();
-    projectDirty_ = true;
     updateWindowTitle();
     statusBanner_ = "Redo";
   }
@@ -1308,20 +1281,13 @@ void EditorApp::actionJumpToAdjacentKeyframe(bool next) {
   if (found.has_value()) {
     const double gTarget = std::max(0.0, *found + compStartSec);
     audio_.seekSeconds(gTarget);
-    playAccumTimeSec_ = gTarget;
+    transport_.resetPlayAccum(gTarget);
     renderer_.resetSimulation();
   }
 }
 
 void EditorApp::actionStepFrames(int deltaFrames) {
-  const int fps = std::max(1, currentTargetFps());
-  const double dur = audio_.durationSeconds();
-  double target = std::max(0.0, audio_.currentTimeSeconds() + static_cast<double>(deltaFrames) / static_cast<double>(fps));
-  if (dur > 0.0) {
-    target = std::min(target, dur);
-  }
-  audio_.seekSeconds(target);
-  playAccumTimeSec_ = target;
+  transport_.stepFrames(audio_, deltaFrames, currentTargetFps());
   renderer_.resetSimulation();
 }
 
@@ -1463,8 +1429,7 @@ void EditorApp::actionTrimOrAlignLayer(bool isOut, bool alignInsteadOfTrim) {
 }
 
 void EditorApp::pushUndoState(std::string label) {
-  undoStack_.pushSnapshot(std::move(label), project_);
-  projectDirty_ = true;
+  document_.commitSnapshot(std::move(label));
   updateWindowTitle();
 }
 

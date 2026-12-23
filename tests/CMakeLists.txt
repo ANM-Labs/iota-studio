@@ -32,6 +32,7 @@ add_executable(iota_tests
   test_lua_script.cpp
   test_lrc_parser.cpp
   test_quat_camera.cpp
+  test_editor_core.cpp
 )
 
 if(IOTA_ENABLE_VIDEO_EXPORT)
@@ -43,6 +44,7 @@ target_link_libraries(iota_tests
     iota_core
     iota_model
     iota_preset_io
+    iota_editor_core
     iota_script
     iota_dsp
     iota_audio

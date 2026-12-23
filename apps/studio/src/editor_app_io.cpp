@@ -47,7 +47,7 @@ void EditorApp::updateWindowTitle() {
     title += " [MCP Live]";
   }
 #endif
-  if (projectDirty_) {
+  if (document_.isDirty()) {
     title += " *";
   }
   glfwSetWindowTitle(window_, title.c_str());
@@ -101,16 +101,13 @@ void EditorApp::applyCreatedTemplateProject(iota::model::Project proj, bool prom
     disableMcpLiveBridge("MCP Live Bridge disabled for newly created project");
   }
 #endif
-  project_ = std::move(proj);
-  currentProjectPath_.clear();
+  document_.resetProject(std::move(proj), {}, false);
   renderer_.setProjectBasePath({});
-  projectDirty_ = false;
   applyProjectMetadata(project_.metadata);
   setSingleSelection(0, project_.compositions.empty() || project_.compositions[0].elements.empty() ? -1 : 0);
   shaderEditor_.clearIfMissing(project_);
   renderer_.invalidateLocalAssets();
   renderer_.resetSimulation();
-  undoStack_.clear(project_);
   updateWindowTitle();
   statusBanner_ = "Created project " + project_.metadata.name;
   if (promptSaveAsIota) {
@@ -306,29 +303,21 @@ bool EditorApp::loadProjectFromPath(const std::filesystem::path& path) {
   }
 #endif
   std::string err;
-  auto loaded = iota::preset_io::loadProjectFromFile(path, &err);
-  if (!loaded) {
+  if (!document_.loadFromFile(path, &err)) {
     statusBanner_ = "Failed to load preset: " + err;
     return false;
   }
-  project_ = std::move(*loaded);
-  if (project_.metadata.name.empty() || project_.metadata.name == "Untitled Project") {
-    project_.metadata.name = iota::core::pathStemUtf8(path);
-  }
-  currentProjectPath_ = path;
-  renderer_.setProjectBasePath(currentProjectPath_);
-  projectDirty_ = false;
+  renderer_.setProjectBasePath(document_.currentPath());
   applyProjectMetadata(project_.metadata);
   setSingleSelection(0, project_.compositions.empty() || project_.compositions[0].elements.empty() ? -1 : 0);
   shaderEditor_.clearIfMissing(project_);
   renderer_.invalidateLocalAssets();
   renderer_.resetSimulation();
-  undoStack_.clear(project_);
 
   if (!project_.metadata.audioPath.empty()) {
     if (auto resolvedAudio = iota::preset_io::resolvePortableAudioPath(project_.metadata.audioPath, path);
         resolvedAudio && audio_.loadFile(*resolvedAudio)) {
-      playAccumTimeSec_ = 0.0;
+      transport_.resetPlayAccum(0.0);
       audio_.pause();
     }
   }
@@ -350,28 +339,18 @@ bool EditorApp::loadProjectFromPath(const std::filesystem::path& path) {
 }
 
 bool EditorApp::saveCurrentProject() {
-  if (currentProjectPath_.empty()) {
+  if (document_.currentPath().empty()) {
     return saveProjectAsDialog("iota");
   }
-  project_.metadata.previewWidth = previewWidth_;
-  project_.metadata.previewHeight = previewHeight_;
-  project_.metadata.targetFps = currentTargetFps();
-  if (!project_.metadata.audioPath.empty()) {
-    project_.metadata.audioPath =
-        iota::preset_io::makePortableAudioPath(project_.metadata.audioPath, currentProjectPath_);
-  }
-  convertExternalVideoPathsToPortable(project_, currentProjectPath_);
-
   std::string err;
-  if (!iota::preset_io::saveProjectAutoFormat(project_, currentProjectPath_, &err)) {
+  if (!document_.saveToFile(document_.currentPath(), previewWidth_, previewHeight_, currentTargetFps(), &err)) {
     statusBanner_ = "Save failed: " + err;
     return false;
   }
-  projectDirty_ = false;
-  recordProjectInLibrary(currentProjectPath_);
+  recordProjectInLibrary(document_.currentPath());
   platform::syncPersistentStorage();
   updateWindowTitle();
-  statusBanner_ = "Saved " + iota::core::pathFilenameUtf8(currentProjectPath_);
+  statusBanner_ = "Saved " + iota::core::pathFilenameUtf8(document_.currentPath());
   return true;
 }
 
@@ -410,26 +389,12 @@ bool EditorApp::saveProjectAsDialog(const char* preferredExt) {
 #endif
   if (!chosen) return false;
 
-  project_.metadata.previewWidth = previewWidth_;
-  project_.metadata.previewHeight = previewHeight_;
-  project_.metadata.targetFps = currentTargetFps();
-  if (!project_.metadata.audioPath.empty()) {
-    project_.metadata.audioPath =
-        iota::preset_io::makePortableAudioPath(project_.metadata.audioPath, *chosen);
-  }
-  convertExternalVideoPathsToPortable(project_, *chosen);
-  if (project_.metadata.name.empty() || project_.metadata.name == "Untitled Project") {
-    project_.metadata.name = iota::core::pathStemUtf8(*chosen);
-  }
-
   std::string err;
-  if (!iota::preset_io::saveProjectAutoFormat(project_, *chosen, &err)) {
+  if (!document_.saveToFile(*chosen, previewWidth_, previewHeight_, currentTargetFps(), &err)) {
     statusBanner_ = "Save failed: " + err;
     return false;
   }
-  currentProjectPath_ = *chosen;
-  renderer_.setProjectBasePath(currentProjectPath_);
-  projectDirty_ = false;
+  renderer_.setProjectBasePath(document_.currentPath());
   recordProjectInLibrary(*chosen);
   platform::syncPersistentStorage();
   platform::triggerWebFileDownload(*chosen, iota::core::pathFilenameUtf8(*chosen));
@@ -475,7 +440,7 @@ void EditorApp::actionOpenAudio() {
           const std::string fname = iota::core::pathFilenameUtf8(chosen);
           project_.metadata.audioPath = pathStr;
           project_.metadata.audioAssets[fname] = pathStr;
-          playAccumTimeSec_ = 0.0;
+          transport_.resetPlayAccum(0.0);
           renderer_.resetSimulation();
           audio_.play();
           pushUndoState("Link Audio Track");
@@ -507,7 +472,7 @@ bool EditorApp::loadDecodedAudioTrack(platform::DecodedAudioPayload payload) {
   }
   project_.metadata.audioPath = payload.filename;
   project_.metadata.audioAssets[payload.filename] = payload.filename;
-  playAccumTimeSec_ = 0.0;
+  transport_.resetPlayAccum(0.0);
   renderer_.resetSimulation();
   platform::resumeWebAudioContext();
   audio_.play();
@@ -532,7 +497,7 @@ void EditorApp::handleDroppedOrPickedFile(const std::filesystem::path& path) {
     if (audio_.loadFile(path, &err)) {
       const std::string fname = iota::core::pathFilenameUtf8(path);
       project_.metadata.audioPath = fname;
-      playAccumTimeSec_ = 0.0;
+      transport_.resetPlayAccum(0.0);
       renderer_.resetSimulation();
       platform::resumeWebAudioContext();
       audio_.play();
@@ -568,7 +533,7 @@ void EditorApp::handleDroppedOrPickedFile(const std::filesystem::path& path) {
 void EditorApp::actionLoadBuiltinTestTone(float freqHz) {
   auto track = iota::audio::createSyntheticSineTrack(freqHz, 8.0, 44100, 0.35f, "110 Hz Synth Test Tone");
   audio_.loadTrack(std::move(track));
-  playAccumTimeSec_ = 0.0;
+  transport_.resetPlayAccum(0.0);
 }
 
 #ifdef IOTA_ENABLE_MCP
@@ -582,7 +547,7 @@ class EditorLiveStudioTarget final : public iota::mcp::IStudioBridgeTarget {
   const iota::model::Project& project() const noexcept override { return app_.project_; }
   iota::audio::AudioEngine& audio() noexcept override { return app_.audio_; }
   const iota::audio::AudioEngine& audio() const noexcept override { return app_.audio_; }
-  std::filesystem::path currentProjectPath() const override { return app_.currentProjectPath_; }
+  std::filesystem::path currentProjectPath() const override { return app_.document_.currentPath(); }
 
   bool loadProject(const std::filesystem::path& path,
                    std::string* outError,
@@ -610,22 +575,19 @@ class EditorLiveStudioTarget final : public iota::mcp::IStudioBridgeTarget {
       nextPath = copyPath;
     }
 
-    app_.project_ = std::move(*loaded);
+    app_.document_.resetProject(std::move(*loaded), nextPath, false);
     app_.mcpOriginalProjectPath_ = std::move(origPath);
-    app_.currentProjectPath_ = nextPath;
     app_.renderer_.setProjectBasePath(nextPath);
-    app_.projectDirty_ = false;
     app_.applyProjectMetadata(app_.project_.metadata);
     app_.setSingleSelection(
         0, app_.project_.compositions.empty() || app_.project_.compositions[0].elements.empty() ? -1 : 0);
     app_.renderer_.invalidateLocalAssets();
     app_.renderer_.resetSimulation();
-    app_.undoStack_.clear(app_.project_);
 
     if (!app_.project_.metadata.audioPath.empty()) {
       if (auto resolvedAudio = iota::preset_io::resolvePortableAudioPath(app_.project_.metadata.audioPath, path);
           resolvedAudio && app_.audio_.loadFile(*resolvedAudio)) {
-        app_.playAccumTimeSec_ = 0.0;
+        app_.transport_.resetPlayAccum(0.0);
         app_.audio_.pause();
       }
     }
@@ -641,11 +603,9 @@ class EditorLiveStudioTarget final : public iota::mcp::IStudioBridgeTarget {
 
   bool createNewProject(iota::model::Project project,
                         const std::string& undoLabel) override {
-    app_.project_ = std::move(project);
-    app_.currentProjectPath_.clear();
+    app_.document_.resetProject(std::move(project), {}, true);
     app_.renderer_.setProjectBasePath({});
     app_.mcpOriginalProjectPath_.clear();
-    app_.projectDirty_ = true;
     app_.applyProjectMetadata(app_.project_.metadata);
     app_.setSingleSelection(
         0, app_.project_.compositions.empty() || app_.project_.compositions[0].elements.empty() ? -1 : 0);
@@ -661,7 +621,7 @@ class EditorLiveStudioTarget final : public iota::mcp::IStudioBridgeTarget {
                    bool allowVizOverwrite,
                    std::string* outError,
                    std::filesystem::path* outSavedPath) override {
-    const std::filesystem::path target = path.empty() ? app_.currentProjectPath_ : path;
+    const std::filesystem::path target = path.empty() ? app_.document_.currentPath() : path;
     if (target.empty()) {
       if (outError) *outError = "No target path provided and current project has not been saved yet.";
       return false;
@@ -684,9 +644,9 @@ class EditorLiveStudioTarget final : public iota::mcp::IStudioBridgeTarget {
       if (outError) *outError = err;
       return false;
     }
-    app_.currentProjectPath_ = target;
+    app_.document_.setCurrentPath(target);
     app_.renderer_.setProjectBasePath(target);
-    app_.projectDirty_ = false;
+    app_.document_.setDirty(false);
     app_.recordProjectInLibrary(target);
     app_.updateWindowTitle();
     app_.statusBanner_ = "MCP Saved " + iota::core::pathFilenameUtf8(target);
@@ -817,8 +777,7 @@ class EditorLiveStudioTarget final : public iota::mcp::IStudioBridgeTarget {
                        std::string* outError) override {
     if (seekSec.has_value()) {
       const double clamped = std::max(0.0, *seekSec);
-      app_.audio_.seekSeconds(clamped);
-      app_.playAccumTimeSec_ = clamped;
+      app_.transport_.seekSeconds(app_.audio_, clamped);
     }
     if (action == "play") {
       app_.audio_.play();
@@ -826,7 +785,7 @@ class EditorLiveStudioTarget final : public iota::mcp::IStudioBridgeTarget {
       app_.audio_.pause();
     } else if (action == "stop") {
       app_.audio_.stop();
-      app_.playAccumTimeSec_ = 0.0;
+      app_.transport_.resetPlayAccum(0.0);
     } else if (action == "toggle") {
       if (app_.audio_.isPlaying()) app_.audio_.pause();
       else app_.audio_.play();
@@ -870,8 +829,8 @@ bool EditorApp::enableMcpLiveBridge() {
     return true;
   }
 
-  if (!currentProjectPath_.empty() && !iota::mcp::isMcpWorkingCopyPath(currentProjectPath_)) {
-    const std::filesystem::path copyPath = iota::mcp::computeMcpWorkingCopyPath(currentProjectPath_);
+  if (!document_.currentPath().empty() && !iota::mcp::isMcpWorkingCopyPath(document_.currentPath())) {
+    const std::filesystem::path copyPath = iota::mcp::computeMcpWorkingCopyPath(document_.currentPath());
     project_.metadata.previewWidth = previewWidth_;
     project_.metadata.previewHeight = previewHeight_;
     project_.metadata.targetFps = std::clamp(exportCfg_.fps, 15, 120);
@@ -881,10 +840,10 @@ bool EditorApp::enableMcpLiveBridge() {
       statusBanner_ = "Failed to create MCP working copy: " + saveErr;
       return false;
     }
-    mcpOriginalProjectPath_ = currentProjectPath_;
-    currentProjectPath_ = copyPath;
-    renderer_.setProjectBasePath(currentProjectPath_);
-    projectDirty_ = false;
+    mcpOriginalProjectPath_ = document_.currentPath();
+    document_.setCurrentPath(copyPath);
+    renderer_.setProjectBasePath(document_.currentPath());
+    document_.setDirty(false);
     recordProjectInLibrary(copyPath);
   }
 
@@ -896,8 +855,8 @@ bool EditorApp::enableMcpLiveBridge() {
   }
 
   updateWindowTitle();
-  if (!currentProjectPath_.empty()) {
-    statusBanner_ = "MCP Live Bridge enabled (" + iota::core::pathFilenameUtf8(currentProjectPath_) + ")";
+  if (!document_.currentPath().empty()) {
+    statusBanner_ = "MCP Live Bridge enabled (" + iota::core::pathFilenameUtf8(document_.currentPath()) + ")";
   } else {
     statusBanner_ = "MCP Live Bridge enabled";
   }

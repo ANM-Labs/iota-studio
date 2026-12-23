@@ -80,16 +80,13 @@ void EditorApp::drawMenuBar() {
     }
     if (ImGui::MenuItem("New Starter Project")) {
       runOrConfirmUnsaved("New Starter Project", [this]() {
-        project_ = iota::model::createStarterProject();
-        currentProjectPath_.clear();
+        document_.resetProject(iota::model::createStarterProject(), {}, false);
         renderer_.setProjectBasePath({});
-        projectDirty_ = false;
         applyProjectMetadata(project_.metadata);
         setSingleSelection(0, 4);
         clearTimelineSelection();
         renderer_.invalidateLocalAssets();
         renderer_.resetSimulation();
-        undoStack_.clear(project_);
         updateWindowTitle();
         statusBanner_ = "Created starter project";
       });
@@ -134,7 +131,7 @@ void EditorApp::drawMenuBar() {
     ImGui::Separator();
     if (ImGui::MenuItem("Exit")) {
       runOrConfirmUnsaved("Exit Iota Studio", [this]() {
-        projectDirty_ = false;
+        document_.setDirty(false);
         if (window_) glfwSetWindowShouldClose(window_, GLFW_TRUE);
       });
     }
@@ -539,8 +536,8 @@ void EditorApp::drawMenuBar() {
     ImGui::MenuItem(bridgeState, nullptr, false, false);
     const std::string reqStr = "Requests Handled: " + std::to_string(mcpBridgeHost_.requestsHandled());
     ImGui::MenuItem(reqStr.c_str(), nullptr, false, false);
-    if (!currentProjectPath_.empty()) {
-      const std::string activeStr = "Active File: " + iota::core::pathFilenameUtf8(currentProjectPath_);
+    if (!document_.currentPath().empty()) {
+      const std::string activeStr = "Active File: " + iota::core::pathFilenameUtf8(document_.currentPath());
       ImGui::MenuItem(activeStr.c_str(), nullptr, false, false);
     }
     if (!mcpOriginalProjectPath_.empty()) {
@@ -649,7 +646,7 @@ void EditorApp::drawAudioTimelinePanel() {
   }
   if (tlActions.requestStop) {
     audio_.stop();
-    playAccumTimeSec_ = 0.0;
+    transport_.resetPlayAccum(0.0);
     renderer_.resetSimulation();
   }
 #ifdef IOTA_ENABLE_VIDEO_EXPORT
@@ -660,7 +657,7 @@ void EditorApp::drawAudioTimelinePanel() {
   if (tlActions.requestSeek) {
     const double prevSec = audio_.currentTimeSeconds();
     audio_.seekSeconds(tlActions.seekTargetSec);
-    playAccumTimeSec_ = tlActions.seekTargetSec;
+    transport_.resetPlayAccum(tlActions.seekTargetSec);
     if (tlActions.seekCommitResetSim || std::abs(tlActions.seekTargetSec - prevSec) > 0.08) {
       renderer_.resetSimulation();
     }
@@ -1221,7 +1218,7 @@ void EditorApp::drawAssetBrowserPanel() {
     std::string err;
     if (audio_.loadFile(audioDiskPath, &err)) {
       project_.metadata.audioPath = iota::core::pathToUtf8(audioDiskPath);
-      playAccumTimeSec_ = 0.0;
+      transport_.resetPlayAccum(0.0);
       renderer_.resetSimulation();
       audio_.play();
       statusBanner_ = "Playing " + iota::core::pathFilenameUtf8(audioDiskPath);
@@ -1250,8 +1247,8 @@ void EditorApp::drawProjectManagerModal() {
   };
   renderProjectManagerModal(openProjectManagerModal_,
                             project_,
-                            currentProjectPath_,
-                            projectDirty_,
+                            document_.currentPath(),
+                            document_.isDirty(),
                             projectLibrary_,
                             bundledTemplates_,
                             communityView,
@@ -1421,7 +1418,7 @@ void EditorApp::drawVizImportNoticeModal() {
 }
 
 void EditorApp::runOrConfirmUnsaved(const std::string& label, std::function<void()> action) {
-  if (!projectDirty_ || isSmokeTest_) {
+  if (!document_.isDirty() || isSmokeTest_) {
     if (action) action();
     return;
   }
@@ -1455,7 +1452,7 @@ void EditorApp::drawUnsavedConfirmModal() {
 
   if (ImGui::Button("Save & Continue", ImVec2(140.0f, 0.0f))) {
     saveCurrentProject();
-    if (!projectDirty_) {
+    if (!document_.isDirty()) {
       auto fn = std::move(pendingAfterUnsavedConfirm_);
       pendingAfterUnsavedConfirm_ = nullptr;
       pendingUnsavedActionLabel_.clear();
@@ -1468,7 +1465,7 @@ void EditorApp::drawUnsavedConfirmModal() {
     auto fn = std::move(pendingAfterUnsavedConfirm_);
     pendingAfterUnsavedConfirm_ = nullptr;
     pendingUnsavedActionLabel_.clear();
-    projectDirty_ = false;
+    document_.setDirty(false);
     ImGui::CloseCurrentPopup();
     if (fn) fn();
   }
@@ -1492,7 +1489,7 @@ void EditorApp::drawShaderEditorPanel() {
   shaderEditor_.render(project_, showShaderEditorPanel_, frameStats_.lastError, codeFont_, actions);
 
   if (actions.modified) {
-    projectDirty_ = true;
+    document_.setDirty(true);
     updateWindowTitle();
   }
   if (actions.undoSnapshotNeeded) {
@@ -1548,7 +1545,7 @@ void EditorApp::runLuaScriptAndApply(std::string_view code, const std::string& l
   ctx.project = &project_;
   ctx.activeCompIndex = selectedCompIdx_;
   ctx.selectedElemIndex = selectedElemIdx_;
-  ctx.playheadTimeSec = audio_.hasTrack() ? audio_.currentTimeSeconds() : totalTimeSec_;
+  ctx.playheadTimeSec = audio_.hasTrack() ? audio_.currentTimeSeconds() : transport_.totalTimeSec();
   ctx.audioDurationSec = audio_.hasTrack() ? audio_.durationSeconds() : 0.0;
   ctx.audioSampleRate = audio_.hasTrack() ? audio_.sampleRate() : 44100;
   ctx.audioChannels = 2;
