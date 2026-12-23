@@ -30,6 +30,12 @@
 #include "iota/audio/audio_engine.hpp"
 #include "iota/core/update_checker.hpp"
 #include "iota/discord/discord_presence.hpp"
+#include "iota/editor_core/clipboard_service.hpp"
+#include "iota/editor_core/command_registry.hpp"
+#include "iota/editor_core/document_store.hpp"
+#include "iota/editor_core/edit_commands.hpp"
+#include "iota/editor_core/selection_model.hpp"
+#include "iota/editor_core/transport_controller.hpp"
 #include "iota/engine/scene_renderer.hpp"
 #ifdef IOTA_ENABLE_VIDEO_EXPORT
 #include "iota/export/video_exporter.hpp"
@@ -107,6 +113,8 @@ class EditorApp {
   void openShaderInEditor(std::string_view assetName);
   void openDocsForElement(iota::model::ElementType type);
   void openExternalUrl(const std::string& url);
+  void registerEditorCommands();
+  void applyEditResult(const iota::editor_core::EditResult& res);
   void handleShortcuts();
 
   void pushUndoState(std::string label);
@@ -169,7 +177,7 @@ class EditorApp {
   [[nodiscard]] std::string activeCompositionDisplayName() const;
 
 #ifdef IOTA_ENABLE_MCP
-  friend class EditorLiveStudioTarget;
+  friend class EditorLiveBridgeHost;
   bool enableMcpLiveBridge();
   void disableMcpLiveBridge(std::string_view reason = {});
   void pollMcpLiveBridge();
@@ -189,10 +197,12 @@ class EditorApp {
   iota::export_video::VideoExportSession exportSession_;
 #endif
 
-  iota::model::Project project_;
-  iota::model::CommandStack undoStack_;
-  std::filesystem::path currentProjectPath_;
-  bool projectDirty_ = false;
+  iota::editor_core::DocumentStore document_{100};
+  iota::editor_core::TransportController transport_;
+  iota::editor_core::ViewportTargetState viewportTarget_;
+
+  iota::model::Project& project_{document_.project()};
+  iota::model::CommandStack& undoStack_{document_.undoStack()};
 
   int selectedCompIdx_ = 0;
   int selectedElemIdx_ = -1;
@@ -240,21 +250,18 @@ class EditorApp {
   float lastViewportAvailH_ = 0.0f;
   float visOffsetMs_ = 0.0f;
 
-  double totalTimeSec_ = 0.0;
-  double playAccumTimeSec_ = 0.0;
   double lastWallTimeSec_ = 0.0;
   iota::engine::RenderFrameStats frameStats_;
 
   AssetBrowserState assetBrowserState_;
   HierarchyPanelState hierarchyState_;
   TimelinePanelState timelineState_;
-  std::string viewportCompId_;     // Independent Viewport preview composition ID
-  bool viewportCompLocked_ = false; // When true, Viewport stays pinned while switching Timeline tabs
+  std::string& viewportCompId_{viewportTarget_.viewportCompId};       // Independent Viewport preview composition ID
+  bool& viewportCompLocked_{viewportTarget_.viewportCompLocked};      // When true, Viewport stays pinned while switching Timeline tabs
   std::unordered_set<std::string> separatedVec2Props_;
   bool requestResetDockLayout_ = false;
-  iota::model::HierarchyClipboard hierarchyClipboard_;
-  mutable bool cachedSystemClipboardValid_ = false;
-  mutable double lastClipboardProbeTime_ = -10.0;
+  iota::editor_core::ClipboardService clipboard_;
+  iota::editor_core::CommandRegistry commands_;
   ProjectManagerModalState projectManagerState_;
   iota::preset_io::ProjectLibrary projectLibrary_;
   std::vector<iota::preset_io::BundledTemplateInfo> bundledTemplates_;

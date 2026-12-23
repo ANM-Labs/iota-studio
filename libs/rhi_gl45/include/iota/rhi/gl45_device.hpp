@@ -22,6 +22,8 @@
 
 namespace iota::rhi {
 
+using GlProcResolver = void* (*)(const char* name, void* userData);
+
 /// OpenGL 4.5 Core implementation of IRenderDevice.
 /// Must be constructed and destroyed while an OpenGL 3.3+/4.5 context is current on the calling thread.
 class Gl45RenderDevice final : public IRenderDevice {
@@ -33,7 +35,14 @@ class Gl45RenderDevice final : public IRenderDevice {
   Gl45RenderDevice& operator=(const Gl45RenderDevice&) = delete;
 
   bool initialize(std::string* outError = nullptr);
+  bool initialize(GlProcResolver resolver, void* userData = nullptr, std::string* outError = nullptr);
   void shutdown();
+
+  void setDefaultFramebuffer(uint32_t fboId) noexcept;
+  [[nodiscard]] uint32_t defaultFramebuffer() const noexcept;
+  void flush() noexcept;
+  [[nodiscard]] void* createSyncFence() noexcept;
+  void destroySyncFence(void* fence) noexcept;
 
   [[nodiscard]] std::string_view backendName() const noexcept override { return "OpenGL 4.5 Core"; }
 

@@ -15,6 +15,7 @@
 
 #pragma once
 
+#include "iota/editor_core/selection_model.hpp"
 #include "iota/model/hierarchy_ops.hpp"
 #include "iota/model/scene.hpp"
 
@@ -26,11 +27,7 @@ namespace iota::studio {
 inline constexpr const char* kLayerDragDropPayload = "IOTA_HIERARCHY_LAYERS";
 inline constexpr const char* kCompDragDropPayload = "IOTA_HIERARCHY_COMP";
 
-struct HierarchyPanelState {
-  int primaryCompIdx = 0;
-  int primaryElemIdx = -1;
-  std::vector<iota::model::ElementRef> selectedElements;
-  iota::model::ElementRef selectionAnchor;
+struct HierarchyPanelState : iota::editor_core::ElementSelection {
   char searchFilter[128]{};
 
   // Inline rename state
@@ -44,11 +41,6 @@ struct HierarchyPanelState {
   std::vector<iota::model::ElementRef> activeDragElements;
   bool windowFocused = false;
 
-  void selectComposition(int ci);
-  void selectSingleElement(int ci, int ei);
-  void setSelection(const std::vector<iota::model::ElementRef>& refs, int fallbackComp = 0);
-  [[nodiscard]] bool isElementSelected(int ci, int ei) const noexcept;
-  [[nodiscard]] bool allSelectedInSameComp(int* outCompIdx = nullptr) const noexcept;
   void clampToProject(const iota::model::Project& project);
   void beginRenameCurrent(const iota::model::Project& project);
 };

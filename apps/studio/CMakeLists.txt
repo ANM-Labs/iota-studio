@@ -77,6 +77,7 @@ target_link_libraries(iota_studio
     iota_core
     iota_model
     iota_preset_io
+    iota_editor_core
     iota_script
     iota_dsp
     iota_audio
@@ -120,7 +121,7 @@ endif()
 
 if(IOTA_BUILD_MCP)
   target_compile_definitions(iota_studio PRIVATE IOTA_ENABLE_MCP=1)
-  target_link_libraries(iota_studio PRIVATE iota_mcp)
+  target_link_libraries(iota_studio PRIVATE iota_editor_core_mcp iota_mcp)
 endif()
 
 if(IOTA_DISCORD_SDK_FOUND)

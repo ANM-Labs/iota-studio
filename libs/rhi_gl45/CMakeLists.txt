@@ -13,6 +13,8 @@
 # See the LICENSE file for the full license text.
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+option(IOTA_RHI_GL45_USE_GLFW "Enable default GLFW OpenGL symbol resolver in iota_rhi_gl45" ON)
+
 add_library(iota_rhi_gl45 STATIC
   src/gl_loader.cpp
   src/gl45_device.cpp
@@ -28,7 +30,11 @@ target_link_libraries(iota_rhi_gl45
     iota_rhi
   PRIVATE
     OpenGL::GL
-    glfw
 )
+
+if(IOTA_RHI_GL45_USE_GLFW)
+  target_compile_definitions(iota_rhi_gl45 PRIVATE IOTA_RHI_GL45_USE_GLFW=1)
+  target_link_libraries(iota_rhi_gl45 PRIVATE glfw)
+endif()
 
 iota_configure_target(iota_rhi_gl45)

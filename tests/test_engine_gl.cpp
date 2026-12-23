@@ -2837,3 +2837,58 @@ TEST_CASE("Gl45RenderDevice reuses freed texture slots without unbounded ID grow
   glfwDestroyWindow(win);
   glfwTerminate();
 }
+
+TEST_CASE("Gl45RenderDevice custom proc resolver, default FBO, sync fence, and SceneRenderer re-init leak check") {
+  if (!glfwInit()) {
+    MESSAGE("Skipping GL45 decoupling test because GLFW could not initialize.");
+    return;
+  }
+  glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
+  glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 5);
+  glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+  GLFWwindow* win = glfwCreateWindow(64, 64, "gl45_decouple_test", nullptr, nullptr);
+  if (!win) {
+    glfwTerminate();
+    MESSAGE("Skipping GL45 decoupling test because GL 4.5 context is unavailable.");
+    return;
+  }
+  glfwMakeContextCurrent(win);
+
+  int resolveCount = 0;
+  auto customResolver = [](const char* name, void* userData) -> void* {
+    ++(*static_cast<int*>(userData));
+    return reinterpret_cast<void*>(glfwGetProcAddress(name));
+  };
+
+  iota::rhi::Gl45RenderDevice device;
+  std::string err;
+  REQUIRE_MESSAGE(device.initialize(customResolver, &resolveCount, &err), err);
+  CHECK(resolveCount >= 45);
+
+  CHECK(device.defaultFramebuffer() == 0u);
+  device.setDefaultFramebuffer(7u);
+  CHECK(device.defaultFramebuffer() == 7u);
+  device.setDefaultFramebuffer(0u);
+  CHECK(device.defaultFramebuffer() == 0u);
+
+  void* fence = device.createSyncFence();
+  CHECK(fence != nullptr);
+  device.flush();
+  device.destroySyncFence(fence);
+
+  {
+    iota::engine::SceneRenderer renderer;
+    REQUIRE_MESSAGE(renderer.initialize(&device, &err), err);
+    renderer.shutdown();
+    CHECK(device.gpuMemoryStats().trackedShaderCount == 0u);
+
+    REQUIRE_MESSAGE(renderer.initialize(&device, &err), err);
+    renderer.shutdown();
+    CHECK(device.gpuMemoryStats().trackedShaderCount == 0u);
+  }
+
+  device.shutdown();
+  glfwDestroyWindow(win);
+  glfwTerminate();
+}

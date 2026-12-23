@@ -263,6 +263,7 @@ struct Gl45RenderDevice::Impl {
   float lastGpuMs = 0.0f;
 
   // Cached GL state (reset on beginFrame / raw mutations)
+  GLuint defaultFbo = 0;
   GLuint activeProgram = kInvalidGlId;
   GLuint cachedVao = kInvalidGlId;
   bool cachedFboValid = false;
@@ -474,10 +475,14 @@ Gl45RenderDevice::~Gl45RenderDevice() {
 }
 
 bool Gl45RenderDevice::initialize(std::string* outError) {
+  return initialize(nullptr, nullptr, outError);
+}
+
+bool Gl45RenderDevice::initialize(GlProcResolver resolver, void* userData, std::string* outError) {
   if (impl_->ready) {
     return true;
   }
-  if (!gl::loadGlProcs(impl_->gl, outError)) {
+  if (!gl::loadGlProcs(impl_->gl, resolver, userData, outError)) {
     return false;
   }
 
@@ -715,6 +720,36 @@ void Gl45RenderDevice::shutdown() {
 
   impl_->invalidateStateCache();
   impl_->ready = false;
+}
+
+void Gl45RenderDevice::setDefaultFramebuffer(uint32_t fboId) noexcept {
+  impl_->defaultFbo = static_cast<GLuint>(fboId);
+  impl_->cachedFboValid = false;
+}
+
+uint32_t Gl45RenderDevice::defaultFramebuffer() const noexcept {
+  return static_cast<uint32_t>(impl_->defaultFbo);
+}
+
+void Gl45RenderDevice::flush() noexcept {
+  if (impl_->ready) {
+    glFlush();
+  }
+}
+
+void* Gl45RenderDevice::createSyncFence() noexcept {
+  if (!impl_->ready || !impl_->gl.FenceSync) {
+    return nullptr;
+  }
+  gl::GLsync sync = impl_->gl.FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+  glFlush();
+  return static_cast<void*>(sync);
+}
+
+void Gl45RenderDevice::destroySyncFence(void* fence) noexcept {
+  if (impl_->ready && fence != nullptr && impl_->gl.DeleteSync) {
+    impl_->gl.DeleteSync(static_cast<gl::GLsync>(fence));
+  }
 }
 
 void Gl45RenderDevice::beginFrame() {
@@ -1042,7 +1077,7 @@ RenderTargetHandle Gl45RenderDevice::createRenderTarget(int width,
   impl_->gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, glTex, 0);
 
   const GLenum status = impl_->gl.CheckFramebufferStatus(GL_FRAMEBUFFER);
-  impl_->gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  impl_->gl.BindFramebuffer(GL_FRAMEBUFFER, impl_->defaultFbo);
   impl_->cachedFboValid = false;
   if (status != GL_FRAMEBUFFER_COMPLETE) {
     impl_->gl.DeleteFramebuffers(1, &fbo);
@@ -1135,7 +1170,7 @@ CubemapTargetHandle Gl45RenderDevice::createCubemapRenderTarget(int faceSize,
   impl_->gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
                                  GL_TEXTURE_CUBE_MAP_POSITIVE_X, glTex, 0);
   const GLenum status = impl_->gl.CheckFramebufferStatus(GL_FRAMEBUFFER);
-  impl_->gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  impl_->gl.BindFramebuffer(GL_FRAMEBUFFER, impl_->defaultFbo);
   impl_->cachedFboValid = false;
   if (status != GL_FRAMEBUFFER_COMPLETE) {
     impl_->gl.DeleteFramebuffers(1, &fbo);
@@ -1286,9 +1321,9 @@ void Gl45RenderDevice::destroyShader(ShaderHandle sh) {
 
 void Gl45RenderDevice::bindRenderTarget(RenderTargetHandle rt, int viewportWidth, int viewportHeight) {
   if (!rt) {
-    if (!impl_->cachedFboValid || impl_->cachedFbo != 0) {
-      impl_->gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
-      impl_->cachedFbo = 0;
+    if (!impl_->cachedFboValid || impl_->cachedFbo != impl_->defaultFbo) {
+      impl_->gl.BindFramebuffer(GL_FRAMEBUFFER, impl_->defaultFbo);
+      impl_->cachedFbo = impl_->defaultFbo;
       impl_->cachedFboValid = true;
     }
     if (viewportWidth > 0 && viewportHeight > 0 &&
@@ -1597,7 +1632,7 @@ bool Gl45RenderDevice::readRenderTargetRgba(RenderTargetHandle rt,
   impl_->gl.BindFramebuffer(GL_FRAMEBUFFER, rec->fbo);
   glPixelStorei(GL_PACK_ALIGNMENT, 1);
   glReadPixels(0, 0, outWidth, outHeight, GL_RGBA, GL_UNSIGNED_BYTE, outRgba.data());
-  impl_->gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  impl_->gl.BindFramebuffer(GL_FRAMEBUFFER, impl_->defaultFbo);
   impl_->cachedFboValid = false;
 
   if (flipVertical && outHeight > 1) {
@@ -1651,7 +1686,7 @@ bool Gl45RenderDevice::readRenderTargetRgbaAsync(RenderTargetHandle rt,
   glPixelStorei(GL_PACK_ALIGNMENT, 1);
   glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
   impl_->gl.BindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-  impl_->gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  impl_->gl.BindFramebuffer(GL_FRAMEBUFFER, impl_->defaultFbo);
   impl_->cachedFboValid = false;
   impl_->asyncW[static_cast<size_t>(wrIdx)] = w;
   impl_->asyncH[static_cast<size_t>(wrIdx)] = h;
@@ -1705,7 +1740,7 @@ bool Gl45RenderDevice::readRenderTargetRgbaFloat(RenderTargetHandle rt,
   impl_->gl.BindFramebuffer(GL_FRAMEBUFFER, rec->fbo);
   glPixelStorei(GL_PACK_ALIGNMENT, 1);
   glReadPixels(0, 0, outWidth, outHeight, GL_RGBA, GL_FLOAT, outRgbaFloat.data());
-  impl_->gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  impl_->gl.BindFramebuffer(GL_FRAMEBUFFER, impl_->defaultFbo);
   impl_->cachedFboValid = false;
 
   if (flipVertical && outHeight > 1) {

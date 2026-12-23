@@ -454,6 +454,7 @@ if(IOTA_BUILD_MCP)
   add_subdirectory(apps/mcp)
 endif()
 if(NOT ANDROID)
+  add_subdirectory(libs/editor_core)
   add_subdirectory(apps/studio)
 endif()
 

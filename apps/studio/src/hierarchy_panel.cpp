@@ -103,102 +103,12 @@ bool drawCategorizedAddElementMenu(iota::model::ElementType& outSelected) {
 
 }  // namespace
 
-void HierarchyPanelState::selectComposition(int ci) {
-  primaryCompIdx = ci;
-  primaryElemIdx = -1;
-  selectedElements.clear();
-  selectionAnchor = {ci, -1};
-}
-
-void HierarchyPanelState::selectSingleElement(int ci, int ei) {
-  if (ei < 0) {
-    selectComposition(ci);
-    return;
-  }
-  primaryCompIdx = ci;
-  primaryElemIdx = ei;
-  selectedElements = {{ci, ei}};
-  selectionAnchor = {ci, ei};
-}
-
-void HierarchyPanelState::setSelection(const std::vector<iota::model::ElementRef>& refs, int fallbackComp) {
-  selectedElements.clear();
-  for (const auto& r : refs) {
-    if (r.compIdx >= 0 && r.elemIdx >= 0) {
-      selectedElements.push_back(r);
-    }
-  }
-  std::sort(selectedElements.begin(), selectedElements.end());
-  selectedElements.erase(std::unique(selectedElements.begin(), selectedElements.end()),
-                         selectedElements.end());
-  if (selectedElements.empty()) {
-    selectComposition(fallbackComp);
-  } else {
-    primaryCompIdx = selectedElements.front().compIdx;
-    primaryElemIdx = selectedElements.front().elemIdx;
-    selectionAnchor = selectedElements.front();
-  }
-}
-
-bool HierarchyPanelState::isElementSelected(int ci, int ei) const noexcept {
-  for (const auto& r : selectedElements) {
-    if (r.compIdx == ci && r.elemIdx == ei) return true;
-  }
-  return false;
-}
-
-bool HierarchyPanelState::allSelectedInSameComp(int* outCompIdx) const noexcept {
-  if (selectedElements.empty()) return false;
-  const int comp = selectedElements.front().compIdx;
-  for (const auto& r : selectedElements) {
-    if (r.compIdx != comp) return false;
-  }
-  if (outCompIdx) *outCompIdx = comp;
-  return true;
-}
-
 void HierarchyPanelState::clampToProject(const iota::model::Project& project) {
+  ElementSelection::clampToProject(project);
   const int nComps = static_cast<int>(project.compositions.size());
   if (nComps <= 0) {
-    primaryCompIdx = -1;
-    primaryElemIdx = -1;
-    selectedElements.clear();
-    selectionAnchor = {-1, -1};
     renaming = false;
     return;
-  }
-
-  selectedElements.erase(
-      std::remove_if(selectedElements.begin(), selectedElements.end(),
-                     [&](const iota::model::ElementRef& r) {
-                       return r.compIdx < 0 || r.compIdx >= nComps || r.elemIdx < 0 ||
-                              r.elemIdx >= static_cast<int>(
-                                               project.compositions[static_cast<size_t>(r.compIdx)].elements.size());
-                     }),
-      selectedElements.end());
-
-  primaryCompIdx = std::clamp(primaryCompIdx, 0, nComps - 1);
-  const int primaryCompSize =
-      static_cast<int>(project.compositions[static_cast<size_t>(primaryCompIdx)].elements.size());
-
-  if (!selectedElements.empty()) {
-    if (!isElementSelected(primaryCompIdx, primaryElemIdx)) {
-      primaryCompIdx = selectedElements.front().compIdx;
-      primaryElemIdx = selectedElements.front().elemIdx;
-    }
-  } else if (primaryElemIdx >= 0) {
-    if (primaryCompSize <= 0) {
-      primaryElemIdx = -1;
-    } else {
-      primaryElemIdx = std::clamp(primaryElemIdx, 0, primaryCompSize - 1);
-      selectedElements.push_back({primaryCompIdx, primaryElemIdx});
-    }
-  }
-
-  if (selectionAnchor.compIdx < 0 || selectionAnchor.compIdx >= nComps ||
-      selectionAnchor.elemIdx >=
-          static_cast<int>(project.compositions[static_cast<size_t>(selectionAnchor.compIdx)].elements.size())) {
-    selectionAnchor = {primaryCompIdx, primaryElemIdx};
   }
 
   if (renaming) {

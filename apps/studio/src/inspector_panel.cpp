@@ -17,6 +17,7 @@
 
 #include "asset_browser_panel.hpp"
 #include "iota/core/types.hpp"
+#include "iota/editor_core/property_schema.hpp"
 #include "iota/model/lrc_parser.hpp"
 #include "iota/model/measured_var.hpp"
 #include "iota/model/property_docs.hpp"
@@ -38,23 +39,6 @@
 namespace iota::studio {
 
 namespace {
-
-bool containsIgnoreCase(std::string_view haystack, std::string_view needle) noexcept {
-  if (needle.empty()) return true;
-  if (haystack.size() < needle.size()) return false;
-  for (size_t i = 0; i <= haystack.size() - needle.size(); ++i) {
-    bool match = true;
-    for (size_t j = 0; j < needle.size(); ++j) {
-      if (std::tolower(static_cast<unsigned char>(haystack[i + j])) !=
-          std::tolower(static_cast<unsigned char>(needle[j]))) {
-        match = false;
-        break;
-      }
-    }
-    if (match) return true;
-  }
-  return false;
-}
 
 int inputTextStringCallback(ImGuiInputTextCallbackData* data) {
   if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
@@ -326,27 +310,6 @@ bool drawTableTreeLabelCell(iota::model::ElementType ownerType,
     ImGui::Unindent(static_cast<float>(depth) * 10.0f);
   }
   return open;
-}
-
-bool entryMatchesFilter(iota::model::ElementType ownerType,
-                        const std::string& key,
-                        const iota::model::PropertyEntry& entry,
-                        std::string_view filter) {
-  if (filter.empty()) return true;
-  if (containsIgnoreCase(key, filter)) return true;
-  const std::string disp = iota::model::formatPropertyDisplayName(ownerType, key);
-  if (containsIgnoreCase(disp, filter)) return true;
-  if (const auto* doc = iota::model::findPropertyDoc(ownerType, key)) {
-    if (containsIgnoreCase(doc->summary, filter) || containsIgnoreCase(doc->usage, filter)) {
-      return true;
-    }
-  }
-  for (const auto& ch : entry.children) {
-    if (entryMatchesFilter(ownerType, ch.key, ch.entry, filter)) {
-      return true;
-    }
-  }
-  return false;
 }
 
 void drawMVarModeTooltip(std::string_view mode) {
@@ -1699,24 +1662,10 @@ void renderPropertyBagInspector(iota::model::PropertyBag& bag,
                                 iota::model::ElementType ownerType,
                                 InspectorActions& actions,
                                 std::function<void()> /*onBeforeDiscreteEdit*/) {
-  struct ItemRef {
-    std::string key;
-    iota::model::PropertyEntry* entry = nullptr;
-  };
-  std::map<std::string, std::vector<ItemRef>> grouped;
-  for (auto& bagItem : bag.items()) {
-    const auto spec = iota::model::parseTypeTag(bagItem.entry.typeTag);
-    if (spec.tag == iota::model::PropertyTypeTag::HiddenInt && !actions.showHiddenProperties) {
-      continue;
-    }
-    if (!entryMatchesFilter(ownerType, bagItem.key, bagItem.entry, actions.propertyFilter)) {
-      continue;
-    }
-    const std::string tag = bagItem.entry.groupTag.empty() ? "misc" : bagItem.entry.groupTag;
-    grouped[tag].push_back({bagItem.key, &bagItem.entry});
-  }
+  const auto schemaGroups = iota::editor_core::buildPropertySchema(
+      bag, ownerType, {actions.showHiddenProperties, actions.propertyFilter});
 
-  if (grouped.empty()) {
+  if (schemaGroups.empty()) {
     if (!actions.propertyFilter.empty()) {
       ImGui::TextDisabled("No properties match \"%s\".", actions.propertyFilter.c_str());
     } else {
@@ -1725,29 +1674,24 @@ void renderPropertyBagInspector(iota::model::PropertyBag& bag,
     return;
   }
 
-  for (auto& [tag, vec] : grouped) {
-    std::stable_sort(vec.begin(), vec.end(), [](const ItemRef& a, const ItemRef& b) {
-      return a.entry->order < b.entry->order;
-    });
-    const std::string header = iota::model::formatGroupDisplayName(tag);
-    const std::string headerId = header + "##grp_" + tag;
+  for (const auto& grp : schemaGroups) {
+    const std::string headerId = grp.displayName + "##grp_" + grp.tag;
     const bool open = ImGui::CollapsingHeader(headerId.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-      if (const auto* gdoc = iota::model::findGroupDoc(tag)) {
-        drawSimpleDocTooltip(gdoc->displayName, gdoc->summary, "Section tag", tag);
-      } else {
-        drawSimpleDocTooltip(header, "Property group", "Section tag", tag);
-      }
+      drawSimpleDocTooltip(grp.displayName,
+                           grp.summary.empty() ? std::string_view("Property group") : std::string_view(grp.summary),
+                           "Section tag",
+                           grp.tag);
     }
     if (open) {
       const ImGuiTableFlags tblFlags = ImGuiTableFlags_Resizable |
                                        ImGuiTableFlags_SizingStretchProp |
                                        ImGuiTableFlags_BordersInnerV |
                                        ImGuiTableFlags_NoSavedSettings;
-      if (ImGui::BeginTable(("##prop_tbl_" + tag).c_str(), 2, tblFlags)) {
+      if (ImGui::BeginTable(("##prop_tbl_" + grp.tag).c_str(), 2, tblFlags)) {
         ImGui::TableSetupColumn("Option", ImGuiTableColumnFlags_WidthStretch, 0.44f);
         ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 0.56f);
-        for (auto& item : vec) {
+        for (const auto& item : grp.fields) {
           renderPropertyEntry(ownerType, item.key, *item.entry, actions, 0);
         }
         ImGui::EndTable();
