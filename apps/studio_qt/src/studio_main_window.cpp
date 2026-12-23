@@ -316,6 +316,9 @@ void StudioMainWindow::setupUi() {
               document_.setDirty(true);
             }
           });
+  connect(inspectorPanel_, &PropertyInspectorWidget::requestOpenSoundKeys, this, [this]() {
+    if (dockManager_) dockManager_->showPanel(QStringLiteral("soundkeys"), true);
+  });
   dockManager_->registerPanel(QStringLiteral("inspector"), QStringLiteral("Inspector"),
                               inspectorPanel_, Qt::RightDockWidgetArea, true);
 
@@ -887,7 +890,9 @@ void StudioMainWindow::updatePlayButtonVisual() {
 
 void StudioMainWindow::updateTimecodeAndHud() {
   const double curSec = audio_.currentTimeSeconds();
-  const double durSec = std::max(1.0, audio_.durationSeconds());
+  if (inspectorPanel_) {
+    inspectorPanel_->setCurrentLocalTime(curSec, targetFps_);
+  }
   if (timecodeLabel_) {
     const std::string tc = iota::editor_core::TransportController::formatTimecode(
         curSec, targetFps_, iota::editor_core::TimecodeFormat::Smpte);

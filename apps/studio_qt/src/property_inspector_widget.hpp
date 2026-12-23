@@ -49,6 +49,7 @@ class PropertyInspectorWidget : public QWidget {
   void setProject(iota::model::Project* project);
   void setSurfaceTokens(const EditorSurfaceTokens& tokens);
   void setDiagnosticsText(const QString& html);
+  void setCurrentLocalTime(double localSec, int targetFps) noexcept;
   void rebuild();
 
  Q_SIGNALS:
@@ -56,6 +57,7 @@ class PropertyInspectorWidget : public QWidget {
                         const QString& undoLabel,
                         bool invalidateAssets,
                         bool resetSim);
+  void requestOpenSoundKeys();
 
  private:
   QWidget* buildPropertyBagWidget(iota::model::PropertyBag& bag,
@@ -77,11 +79,17 @@ class PropertyInspectorWidget : public QWidget {
   void importAssetIntoEntry(iota::model::PropertyEntry& entry,
                             const QString& key,
                             bool shaderFilter);
+  void autoKeyIfArmed(const std::string& key);
 
   iota::model::Project* project_ = nullptr;
   iota::editor_core::ElementSelection* selection_ = nullptr;
   EditorSurfaceTokens tokens_ = makeDarkSurfaceTokens();
   QString diagnosticsHtml_;
+  double currentLocalTimeSec_ = 0.0;
+  int targetFps_ = 60;
+  bool allowAutoKey_ = false;
+  int activeBagCompIdx_ = -1;
+  int activeBagElemIdx_ = -1;
 
   QLineEdit* filterEdit_ = nullptr;
   QCheckBox* showHiddenCheck_ = nullptr;

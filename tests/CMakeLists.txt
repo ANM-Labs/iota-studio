@@ -102,4 +102,5 @@ add_test(NAME iota_studio_smoke_test COMMAND $<TARGET_FILE:iota_studio> --smoke-
 if(TARGET iota_studio_qt)
   add_test(NAME iota_studio_qt_smoke_test COMMAND $<TARGET_FILE:iota_studio_qt> --smoke-test)
   add_test(NAME iota_studio_qt_phase2_test COMMAND $<TARGET_FILE:iota_studio_qt> --phase2-validation-test)
+  add_test(NAME iota_studio_qt_phase3_test COMMAND $<TARGET_FILE:iota_studio_qt> --phase3-validation-test)
 endif()

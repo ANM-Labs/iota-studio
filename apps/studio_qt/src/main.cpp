@@ -16,9 +16,11 @@
 #include "hierarchy_model.hpp"
 #include "preview_render_host.hpp"
 #include "property_inspector_widget.hpp"
+#include "sound_keys_widget.hpp"
 #include "studio_main_window.hpp"
 #include "svg_icon_engine.hpp"
 #include "theme_manager.hpp"
+#include "timeline_widget.hpp"
 #include "viewport_gl_widget.hpp"
 #ifdef IOTA_ENABLE_VIDEO_EXPORT
 #include "export_render_runner.hpp"
@@ -40,7 +42,9 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QEventLoop>
+#include <QImage>
 #include <QSurfaceFormat>
 
 #include <chrono>
@@ -341,6 +345,134 @@ int runPhase2ValidationTest(iota::studio_qt::ThemeManager& theme) {
   return 0;
 }
 
+int runPhase3ValidationTest(iota::studio_qt::ThemeManager& theme) {
+  // 1. SoundKeysWidget render & live stats update
+  iota::editor_core::DocumentStore doc(32);
+  doc.resetProject(iota::model::createStarterProject(), {}, false);
+  auto skEl = iota::model::createDefaultElement(iota::model::ElementType::SoundKeys);
+  iota::model::assignFreshElementId(doc.project(), skEl);
+  doc.project().compositions[0].elements.push_back(std::move(skEl));
+
+  iota::editor_core::ElementSelection sel;
+  sel.selectSingleElement(0, static_cast<int>(doc.project().compositions[0].elements.size()) - 1);
+
+  iota::studio_qt::SoundKeysWidget skWidget(&doc.project(), &sel);
+  skWidget.setSurfaceTokens(theme.tokens());
+  skWidget.resize(360, 260);
+  iota::engine::RenderFrameStats stats;
+  stats.soundKeysCeiling = 100.0f;
+  stats.soundKeysPeak = 72.0f;
+  stats.soundKeysOutputs = {0.8f, 0.45f, 0.2f};
+  stats.soundKeysSpectrum.assign(64, 35.0f);
+  stats.soundKeysBarFreqsHz.resize(64);
+  for (size_t i = 0; i < 64; ++i) stats.soundKeysBarFreqsHz[i] = 40.0f + static_cast<float>(i) * 120.0f;
+  skWidget.updateLiveStats(stats);
+  QImage skImg(360, 260, QImage::Format_ARGB32_Premultiplied);
+  skWidget.render(&skImg);
+  if (skImg.isNull()) {
+    std::cerr << "Phase 3 validation failed: SoundKeysWidget render null\n";
+    return 1;
+  }
+
+  // 2. TimelineWidget 24-layer / 60-track stress & paint benchmark + EditCommands
+  auto& elems = doc.project().compositions[0].elements;
+  while (elems.size() < 24) {
+    auto lyr = iota::model::createDefaultElement(iota::model::ElementType::Bars);
+    iota::model::assignFreshElementId(doc.project(), lyr);
+    elems.push_back(std::move(lyr));
+  }
+  doc.project().desktopTracks.clear();
+  for (int i = 0; i < 60; ++i) {
+    iota::model::KeyframeTrack tr;
+    tr.compositionIndex = 0;
+    tr.elementIndex = i % 24;
+    tr.propertyPath = (i < 24) ? "opacity" : ((i < 48) ? "scale" : "rotation");
+    tr.valueType = iota::model::KeyframeValueType::Float;
+    tr.keyframes.push_back({0.0, 0.2f});
+    tr.keyframes.push_back({1.5, 0.9f});
+    tr.keyframes.push_back({3.0, 0.4f});
+    doc.project().desktopTracks.push_back(std::move(tr));
+  }
+
+  iota::audio::AudioEngine audio;
+  audio.loadTrack(iota::audio::createSyntheticSineTrack(110.0f, 6.0, 44100, 0.3f, "TimelineStress"));
+  iota::editor_core::KeyframeSelection ksel;
+  iota::editor_core::ClipboardService clip;
+  iota::studio_qt::TimelineWidget tl(&doc.project(), &audio, &sel, &ksel, &clip);
+  tl.setSurfaceTokens(theme.tokens());
+  tl.resize(1280, 260);
+  tl.refreshFromProject();
+  tl.setPlaybackState(1.25, 60);
+
+  QImage tlImg(1280, 260, QImage::Format_ARGB32_Premultiplied);
+  tl.renderCanvasTo(tlImg);  // warm waveform cache
+  QElapsedTimer timer;
+  timer.start();
+  constexpr int kIters = 10;
+  for (int i = 0; i < kIters; ++i) {
+    tl.setPlaybackState(0.5 + i * 0.2, 60);
+    tl.renderCanvasTo(tlImg);
+  }
+  const double avgPaintMs = static_cast<double>(timer.nsecsElapsed()) / (1e6 * kIters);
+  if (avgPaintMs >= 50.0) {
+    std::cerr << "Phase 3 validation failed: TimelineWidget avg paint too slow: " << avgPaintMs << " ms\n";
+    return 1;
+  }
+
+  // Timeline edit command round-trips
+  ksel.selectedKeys = {{0, 0}, {0, 1}};
+  ksel.syncPrimaryKeyFromSelection();
+  if (!iota::editor_core::edits::applyEasyEase(doc.project(), ksel, iota::model::KeyframeEasing::EaseInOut).mutated) {
+    std::cerr << "Phase 3 validation failed: applyEasyEase\n";
+    return 1;
+  }
+  (void)iota::editor_core::edits::copyKeyframes(doc.project(), ksel, clip);
+  if (!clip.hasKeyframes()) {
+    std::cerr << "Phase 3 validation failed: copyKeyframes\n";
+    return 1;
+  }
+  sel.selectSingleElement(0, 0);
+  if (!iota::editor_core::edits::pasteKeyframes(doc.project(), sel, ksel, clip, 0, 4.0, 60).mutated) {
+    std::cerr << "Phase 3 validation failed: pasteKeyframes\n";
+    return 1;
+  }
+  if (!iota::editor_core::edits::deleteKeyframes(doc.project(), ksel).mutated) {
+    std::cerr << "Phase 3 validation failed: deleteKeyframes\n";
+    return 1;
+  }
+  if (!iota::editor_core::edits::setWorkAreaBound(doc.project(), false, 0.5, 6.0).mutated ||
+      !iota::editor_core::edits::setWorkAreaBound(doc.project(), true, 4.5, 6.0).mutated ||
+      !iota::editor_core::edits::addTimelineMarker(doc.project(), 2.0, "Drop").mutated) {
+    std::cerr << "Phase 3 validation failed: work area / marker edits\n";
+    return 1;
+  }
+
+  // 3. Keyframe arm -> auto-key -> disarm bake round-trip
+  doc.project().desktopTracks.clear();
+  auto& bag = doc.project().compositions[0].elements[0].props;
+  bag.setFloat("opacity", 0.35f, 0.0f, 1.0f, "0_general");
+  iota::model::KeyframeValueType vt = iota::model::KeyframeValueType::Float;
+  const auto v0 = iota::model::readPropertyAsKeyframeValue(bag, "opacity", &vt);
+  iota::model::upsertKeyframePreservingEasing(doc.project().desktopTracks, 0, 0, "opacity", vt, 0.0, v0, 0.01);
+  iota::model::upsertKeyframePreservingEasing(doc.project().desktopTracks, 0, 0, "opacity", vt, 2.0, 0.85f, 0.01);
+  const auto* tr = iota::model::findKeyframeTrack(doc.project().desktopTracks, 0, 0, "opacity");
+  if (!tr || tr->keyframes.size() != 2u) {
+    std::cerr << "Phase 3 validation failed: stopwatch track arm\n";
+    return 1;
+  }
+  const auto baked = iota::model::evaluateKeyframeTrack(*tr, 1.0);
+  iota::model::applyKeyframeValueToPropertyBag(bag, "opacity", baked);
+  iota::model::removeKeyframeTrack(doc.project().desktopTracks, 0, 0, "opacity");
+  if (std::abs(bag.getFloat("opacity", 0.0f) - 0.6f) > 0.05f) {
+    std::cerr << "Phase 3 validation failed: disarm bake value mismatch\n";
+    return 1;
+  }
+
+  std::cout << "iota_studio_qt Phase 3 validation passed (SoundKeys + Timeline 24L/60T avg="
+            << avgPaintMs << "ms + stopwatch bake)\n";
+  return 0;
+}
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -363,9 +495,11 @@ int main(int argc, char* argv[]) {
   QCommandLineOption smokeOpt(QStringLiteral("smoke-test"), QStringLiteral("Run headless smoke test."));
   QCommandLineOption glValOpt(QStringLiteral("gl-validation-test"), QStringLiteral("Run OpenGL viewport lifecycle validation."));
   QCommandLineOption p2ValOpt(QStringLiteral("phase2-validation-test"), QStringLiteral("Run Phase 2 editing, hidden MCP PNG, and concurrent export validation."));
+  QCommandLineOption p3ValOpt(QStringLiteral("phase3-validation-test"), QStringLiteral("Run Phase 3 SoundKeys, Timeline stress/paint benchmark, and stopwatch validation."));
   parser.addOption(smokeOpt);
   parser.addOption(glValOpt);
   parser.addOption(p2ValOpt);
+  parser.addOption(p3ValOpt);
   parser.addPositionalArgument(QStringLiteral("project"), QStringLiteral("Optional .iota/.viz/.json project to open."));
   parser.process(app);
 
@@ -381,6 +515,9 @@ int main(int argc, char* argv[]) {
   }
   if (parser.isSet(p2ValOpt)) {
     return runPhase2ValidationTest(theme);
+  }
+  if (parser.isSet(p3ValOpt)) {
+    return runPhase3ValidationTest(theme);
   }
 
   iota::studio_qt::StudioMainWindow win(theme);

@@ -19,6 +19,7 @@
 
 #include "iota/core/utf8_path.hpp"
 #include "iota/editor_core/property_schema.hpp"
+#include "iota/model/keyframes.hpp"
 #include "iota/model/measured_var.hpp"
 #include "iota/model/property_docs.hpp"
 
@@ -153,6 +154,29 @@ QString formatPropertyTooltip(iota::model::ElementType ownerType,
   return tip;
 }
 
+bool isKeyframeableTag(iota::model::PropertyTypeTag tag) noexcept {
+  using iota::model::PropertyTypeTag;
+  switch (tag) {
+    case PropertyTypeTag::Bool:
+    case PropertyTypeTag::ProBool:
+    case PropertyTypeTag::Int:
+    case PropertyTypeTag::Float:
+    case PropertyTypeTag::Vec2f:
+    case PropertyTypeTag::Vec3f:
+    case PropertyTypeTag::Quat:
+    case PropertyTypeTag::ColorRgb:
+    case PropertyTypeTag::ColorRgba:
+    case PropertyTypeTag::ColorRgbHl:
+    case PropertyTypeTag::ColorHsla4f:
+    case PropertyTypeTag::ColorHslaAlpha4f:
+    case PropertyTypeTag::Text:
+    case PropertyTypeTag::ProText:
+      return true;
+    default:
+      return false;
+  }
+}
+
 std::vector<uint8_t> readFileBytes(const std::filesystem::path& path) {
   std::ifstream ifs(path, std::ios::binary | std::ios::ate);
   if (!ifs) return {};
@@ -215,6 +239,35 @@ void PropertyInspectorWidget::setDiagnosticsText(const QString& html) {
   if (diagLabel_) {
     diagLabel_->setText(html);
   }
+}
+
+void PropertyInspectorWidget::setCurrentLocalTime(double localSec, int targetFps) noexcept {
+  currentLocalTimeSec_ = std::max(0.0, localSec);
+  targetFps_ = std::clamp(targetFps, 15, 120);
+}
+
+void PropertyInspectorWidget::autoKeyIfArmed(const std::string& key) {
+  if (!allowAutoKey_ || !project_ || activeBagCompIdx_ < 0 ||
+      activeBagCompIdx_ >= static_cast<int>(project_->compositions.size())) {
+    return;
+  }
+  if (!iota::model::findKeyframeTrack(project_->desktopTracks, activeBagCompIdx_, activeBagElemIdx_, key)) {
+    return;
+  }
+  auto& comp = project_->compositions[static_cast<size_t>(activeBagCompIdx_)];
+  iota::model::PropertyBag* bag = nullptr;
+  if (activeBagElemIdx_ < 0) {
+    bag = &comp.props;
+  } else if (activeBagElemIdx_ < static_cast<int>(comp.elements.size())) {
+    bag = &comp.elements[static_cast<size_t>(activeBagElemIdx_)].props;
+  }
+  if (!bag) return;
+  iota::model::KeyframeValueType vt = iota::model::KeyframeValueType::Float;
+  const auto val = iota::model::readPropertyAsKeyframeValue(*bag, key, &vt);
+  const double tol = iota::model::keyframeTimeToleranceForFps(static_cast<double>(targetFps_));
+  iota::model::upsertKeyframePreservingEasing(
+      project_->desktopTracks, activeBagCompIdx_, activeBagElemIdx_, key, vt,
+      currentLocalTimeSec_, val, tol);
 }
 
 void PropertyInspectorWidget::importAssetIntoEntry(iota::model::PropertyEntry& entry,
@@ -385,8 +438,9 @@ QWidget* PropertyInspectorWidget::buildFieldEditor(iota::model::ElementType owne
     case PropertyTypeTag::ProBool: {
       auto* cb = new QCheckBox(parent);
       cb->setChecked(readEntryBool(entry));
-      connect(cb, &QCheckBox::toggled, this, [this, &entry, disp](bool checked) {
+      connect(cb, &QCheckBox::toggled, this, [this, &entry, key, disp](bool checked) {
         entry.value = static_cast<int64_t>(checked ? 1 : 0);
+        autoKeyIfArmed(key);
         Q_EMIT propertyModified(false, QStringLiteral("Toggle ") + disp, false, false);
       });
       return cb;
@@ -400,12 +454,14 @@ QWidget* PropertyInspectorWidget::buildFieldEditor(iota::model::ElementType owne
       sb->setRange(spec.hasBounds ? spec.minVal : -1e6, spec.hasBounds ? spec.maxVal : 1e6, spec.hasBounds);
       sb->setStep(1.0);
       sb->setValue(readEntryDouble(entry), false);
-      connect(sb, &ScrubSpinBox::valueChanged, this, [this, &entry, disp](double v) {
+      connect(sb, &ScrubSpinBox::valueChanged, this, [this, &entry, key, disp](double v) {
         entry.value = static_cast<int64_t>(std::llround(v));
+        autoKeyIfArmed(key);
         Q_EMIT propertyModified(true, QStringLiteral("Edit ") + disp, false, false);
       });
-      connect(sb, &ScrubSpinBox::editCommitted, this, [this, &entry, disp](double v) {
+      connect(sb, &ScrubSpinBox::editCommitted, this, [this, &entry, key, disp](double v) {
         entry.value = static_cast<int64_t>(std::llround(v));
+        autoKeyIfArmed(key);
         Q_EMIT propertyModified(false, QStringLiteral("Edit ") + disp, false, false);
       });
       return sb;
@@ -418,12 +474,14 @@ QWidget* PropertyInspectorWidget::buildFieldEditor(iota::model::ElementType owne
       sb->setStep(spec.hasBounds ? std::max(0.001, (spec.maxVal - spec.minVal) / 200.0) : 0.01);
       sb->setDecimals(3);
       sb->setValue(readEntryDouble(entry), false);
-      connect(sb, &ScrubSpinBox::valueChanged, this, [this, &entry, disp](double v) {
+      connect(sb, &ScrubSpinBox::valueChanged, this, [this, &entry, key, disp](double v) {
         entry.value = v;
+        autoKeyIfArmed(key);
         Q_EMIT propertyModified(true, QStringLiteral("Edit ") + disp, false, false);
       });
-      connect(sb, &ScrubSpinBox::editCommitted, this, [this, &entry, disp](double v) {
+      connect(sb, &ScrubSpinBox::editCommitted, this, [this, &entry, key, disp](double v) {
         entry.value = v;
+        autoKeyIfArmed(key);
         Q_EMIT propertyModified(false, QStringLiteral("Edit ") + disp, false, false);
       });
       return sb;
@@ -445,8 +503,9 @@ QWidget* PropertyInspectorWidget::buildFieldEditor(iota::model::ElementType owne
       }
       sx->setValue(cur.x, false);
       sy->setValue(cur.y, false);
-      auto applyVec = [this, &entry, sx, sy, disp](bool live) {
+      auto applyVec = [this, &entry, key, sx, sy, disp](bool live) {
         entry.value = iota::core::formatF2({static_cast<float>(sx->value()), static_cast<float>(sy->value())});
+        autoKeyIfArmed(key);
         Q_EMIT propertyModified(live, QStringLiteral("Edit ") + disp, false, false);
       };
       connect(sx, &ScrubSpinBox::valueChanged, this, [applyVec](double) { applyVec(true); });
@@ -476,9 +535,10 @@ QWidget* PropertyInspectorWidget::buildFieldEditor(iota::model::ElementType owne
       sx->setValue(cur.x, false);
       sy->setValue(cur.y, false);
       sz->setValue(cur.z, false);
-      auto applyVec = [this, &entry, sx, sy, sz, disp](bool live) {
+      auto applyVec = [this, &entry, key, sx, sy, sz, disp](bool live) {
         entry.value = iota::core::formatF3(
             {static_cast<float>(sx->value()), static_cast<float>(sy->value()), static_cast<float>(sz->value())});
+        autoKeyIfArmed(key);
         Q_EMIT propertyModified(live, QStringLiteral("Edit ") + disp, false, false);
       };
       for (auto* s : {sx, sy, sz}) {
@@ -511,12 +571,13 @@ QWidget* PropertyInspectorWidget::buildFieldEditor(iota::model::ElementType owne
       sYaw->setValue(ypr.x, false);
       sPitch->setValue(ypr.y, false);
       sRoll->setValue(ypr.z, false);
-      auto applyQuat = [this, &entry, sYaw, sPitch, sRoll, disp](bool live) {
+      auto applyQuat = [this, &entry, key, sYaw, sPitch, sRoll, disp](bool live) {
         const auto next = iota::core::Quat::fromEulerYprDeg(
             static_cast<float>(sYaw->value()),
             static_cast<float>(sPitch->value()),
             static_cast<float>(sRoll->value()));
         entry.value = iota::core::formatQuat(next.normalized());
+        autoKeyIfArmed(key);
         Q_EMIT propertyModified(live, QStringLiteral("Edit ") + disp, false, false);
       };
       for (auto* s : {sYaw, sPitch, sRoll}) {
@@ -868,11 +929,64 @@ QWidget* PropertyInspectorWidget::buildPropertyBagWidget(iota::model::PropertyBa
 
     for (const auto& field : grp.fields) {
       if (!field.entry) continue;
-      auto* lbl = new QLabel(QString::fromStdString(field.displayName), grpBody);
+      auto* rowLabelHost = new QWidget(grpBody);
+      auto* rowLblLay = new QHBoxLayout(rowLabelHost);
+      rowLblLay->setContentsMargins(0, 0, 0, 0);
+      rowLblLay->setSpacing(3);
+
+      if (allowAutoKey_ && project_ && activeBagCompIdx_ >= 0 && isKeyframeableTag(field.typeSpec.tag)) {
+        const bool isArmed = iota::model::findKeyframeTrack(
+                                 project_->desktopTracks, activeBagCompIdx_, activeBagElemIdx_, field.key) != nullptr;
+        auto* sw = new QToolButton(rowLabelHost);
+        sw->setCheckable(true);
+        sw->setChecked(isArmed);
+        sw->setFixedSize(18, 18);
+        sw->setText(isArmed ? QStringLiteral("◆") : QStringLiteral("○"));
+        sw->setToolTip(isArmed ? QStringLiteral("Stop animating (bake current value)")
+                               : QStringLiteral("Animate property (add keyframe at playhead)"));
+        const std::string fKey = field.key;
+        const QString fDisp = QString::fromStdString(field.displayName);
+        connect(sw, &QToolButton::toggled, this, [this, sw, fKey, fDisp](bool arm) {
+          if (!project_ || activeBagCompIdx_ < 0 ||
+              activeBagCompIdx_ >= static_cast<int>(project_->compositions.size())) return;
+          auto& comp = project_->compositions[static_cast<size_t>(activeBagCompIdx_)];
+          iota::model::PropertyBag* targetBag = nullptr;
+          if (activeBagElemIdx_ < 0) targetBag = &comp.props;
+          else if (activeBagElemIdx_ < static_cast<int>(comp.elements.size())) {
+            targetBag = &comp.elements[static_cast<size_t>(activeBagElemIdx_)].props;
+          }
+          if (!targetBag) return;
+          const double tol = iota::model::keyframeTimeToleranceForFps(static_cast<double>(targetFps_));
+          if (arm) {
+            iota::model::KeyframeValueType vt = iota::model::KeyframeValueType::Float;
+            const auto val = iota::model::readPropertyAsKeyframeValue(*targetBag, fKey, &vt);
+            iota::model::upsertKeyframePreservingEasing(
+                project_->desktopTracks, activeBagCompIdx_, activeBagElemIdx_, fKey, vt,
+                currentLocalTimeSec_, val, tol);
+            sw->setText(QStringLiteral("◆"));
+            Q_EMIT propertyModified(false, QStringLiteral("Animate ") + fDisp, false, false);
+          } else {
+            if (const auto* tr = iota::model::findKeyframeTrack(
+                    project_->desktopTracks, activeBagCompIdx_, activeBagElemIdx_, fKey);
+                tr && !tr->keyframes.empty()) {
+              const auto baked = iota::model::evaluateKeyframeTrack(*tr, currentLocalTimeSec_);
+              iota::model::applyKeyframeValueToPropertyBag(*targetBag, fKey, baked);
+            }
+            iota::model::removeKeyframeTrack(
+                project_->desktopTracks, activeBagCompIdx_, activeBagElemIdx_, fKey);
+            sw->setText(QStringLiteral("○"));
+            Q_EMIT propertyModified(false, QStringLiteral("Clear Keyframes: ") + fDisp, false, false);
+          }
+        });
+        rowLblLay->addWidget(sw);
+      }
+
+      auto* lbl = new QLabel(QString::fromStdString(field.displayName), rowLabelHost);
       lbl->setToolTip(formatPropertyTooltip(ownerType, field.key, *field.entry));
+      rowLblLay->addWidget(lbl);
       auto* ed = buildFieldEditor(ownerType, field.key, *field.entry, field.typeSpec, grpBody, 0);
       ed->setToolTip(formatPropertyTooltip(ownerType, field.key, *field.entry));
-      form->addRow(lbl, ed);
+      form->addRow(rowLabelHost, ed);
     }
 
     const QString tip = grp.summary.empty()
@@ -952,9 +1066,19 @@ void PropertyInspectorWidget::rebuild() {
 
     buildPresetRow(layout, iota::editor_core::elementInspectorPresets(el.type), false, nextRoot);
 
+    if (el.type == iota::model::ElementType::SoundKeys) {
+      auto* skBtn = new QPushButton(QStringLiteral("Open SoundKeys Panel"), nextRoot);
+      connect(skBtn, &QPushButton::clicked, this, [this]() { Q_EMIT requestOpenSoundKeys(); });
+      layout->addWidget(skBtn);
+    }
     iota::model::ensureLayerOpacityProperty(el);
+    allowAutoKey_ = false;
     layout->addWidget(buildInlineEffectStack(QStringLiteral("Layer Effects"), el.effects, nextRoot));
+    activeBagCompIdx_ = selection_->primaryCompIdx;
+    activeBagElemIdx_ = ei;
+    allowAutoKey_ = true;
     layout->addWidget(buildPropertyBagWidget(el.props, el.type, nextRoot));
+    allowAutoKey_ = false;
   } else {
     auto* hdr = new QLabel(QStringLiteral("<b>%1</b> <span style='color:gray'>[Composition]</span>")
                                .arg(QString::fromStdString(comp.displayName).toHtmlEscaped()),
@@ -1010,8 +1134,13 @@ void PropertyInspectorWidget::rebuild() {
     }
 
     buildPresetRow(layout, iota::editor_core::compositionHdrPresets(), true, nextRoot);
+    allowAutoKey_ = false;
     layout->addWidget(buildInlineEffectStack(QStringLiteral("Composition Effects"), comp.effects, nextRoot));
+    activeBagCompIdx_ = selection_->primaryCompIdx;
+    activeBagElemIdx_ = -1;
+    allowAutoKey_ = true;
     layout->addWidget(buildPropertyBagWidget(comp.props, iota::model::ElementType::Composition, nextRoot));
+    allowAutoKey_ = false;
   }
 
   layout->addStretch(1);
