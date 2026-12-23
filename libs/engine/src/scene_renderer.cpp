@@ -5749,7 +5749,7 @@ void SceneRenderer::shutdown() {
   impl_->particleFormCaches.clear();
   impl_->meshFileCache.clear();
 
-  for (auto* sh : {&impl_->shBuffer, &impl_->shFxLight, &impl_->shKawaseDown, &impl_->shKawaseUp,
+  for (auto* sh : {&impl_->shBuffer, &impl_->shLyrics, &impl_->shFxLight, &impl_->shKawaseDown, &impl_->shKawaseUp,
                    &impl_->shGaussianSep, &impl_->shRadialBlur, &impl_->shRgbSplit,
                    &impl_->shMotionBlur, &impl_->shTemporalBlur, &impl_->shParticle,
                    &impl_->shParticleInstanced, &impl_->shParticleForm, &impl_->shBarsGpu, &impl_->shShake, &impl_->shTwitch,

@@ -241,6 +241,11 @@ struct GlProcs {
   void(APIENTRY* BlendEquation)(GLenum mode) = nullptr;
 };
 
-bool loadGlProcs(GlProcs& procs, std::string* outError = nullptr);
+using GlProcResolverFn = void* (*)(const char* name, void* userData);
+
+bool loadGlProcs(GlProcs& procs,
+                 GlProcResolverFn resolver = nullptr,
+                 void* userData = nullptr,
+                 std::string* outError = nullptr);
 
 }  // namespace iota::rhi::gl

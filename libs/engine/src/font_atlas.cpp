@@ -19,6 +19,7 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <objbase.h>
 #include <dwrite_3.h>
 #elif defined(IOTA_HAS_FREETYPE_HARFBUZZ)
 #include <fontconfig/fontconfig.h>
@@ -48,6 +49,7 @@
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -874,9 +876,15 @@ struct FontAtlasCache::Impl {
   int fallbackH = 128;
 
 #ifdef _WIN32
+  bool comInitByUs = false;
   void initDirectWrite() {
     if (dwriteInitAttempted) return;
     dwriteInitAttempted = true;
+
+    const HRESULT comHr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    if (comHr == S_OK || comHr == S_FALSE) {
+      comInitByUs = true;
+    }
 
     HRESULT hr = DWriteCreateFactory(
         DWRITE_FACTORY_TYPE_SHARED,
@@ -915,10 +923,19 @@ struct FontAtlasCache::Impl {
     dwFactory3.reset();
     dwFactory2.reset();
     dwFactory.reset();
+    if (comInitByUs) {
+      CoUninitialize();
+      comInitByUs = false;
+    }
     dwriteInitAttempted = false;
     dwriteReady = false;
   }
 #elif defined(IOTA_HAS_FREETYPE_HARFBUZZ)
+  static std::mutex& fontconfigMutex() noexcept {
+    static std::mutex m;
+    return m;
+  }
+
   void initFreeType() {
     if (ftInitAttempted) return;
     ftInitAttempted = true;
@@ -926,7 +943,10 @@ struct FontAtlasCache::Impl {
       ftLib = nullptr;
       return;
     }
-    fcConfig = FcInitLoadConfigAndFonts();
+    {
+      std::lock_guard<std::mutex> lock(fontconfigMutex());
+      fcConfig = FcInitLoadConfigAndFonts();
+    }
     if (!fcConfig) {
       FT_Done_FreeType(ftLib);
       ftLib = nullptr;
@@ -941,6 +961,7 @@ struct FontAtlasCache::Impl {
     customFaces.clear();
     systemFaces.clear();
     if (fcConfig != nullptr) {
+      std::lock_guard<std::mutex> lock(fontconfigMutex());
       FcConfigDestroy(fcConfig);
       fcConfig = nullptr;
     }

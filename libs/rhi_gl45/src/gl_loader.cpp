@@ -15,8 +15,10 @@
 
 #include "gl_loader.hpp"
 
+#ifdef IOTA_RHI_GL45_USE_GLFW
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
+#endif
 
 #include <string>
 
@@ -24,18 +26,26 @@ namespace iota::rhi::gl {
 
 namespace {
 
-GLFWglproc resolveGlSymbol(const char* name) {
-  GLFWglproc ptr = glfwGetProcAddress(name);
+void* resolveGlSymbol(const char* name, GlProcResolverFn resolver, void* userData) {
+  void* ptr = nullptr;
+  if (resolver != nullptr) {
+    ptr = resolver(name, userData);
+  }
+#ifdef IOTA_RHI_GL45_USE_GLFW
+  else {
+    ptr = reinterpret_cast<void*>(glfwGetProcAddress(name));
+  }
+#endif
 #ifdef _WIN32
   // wglGetProcAddress returns 0, 1, 2, 3, or -1 for invalid / core 1.1 symbols
   if (ptr == nullptr ||
-      ptr == reinterpret_cast<GLFWglproc>(0x1) ||
-      ptr == reinterpret_cast<GLFWglproc>(0x2) ||
-      ptr == reinterpret_cast<GLFWglproc>(0x3) ||
-      ptr == reinterpret_cast<GLFWglproc>(-1)) {
+      ptr == reinterpret_cast<void*>(0x1) ||
+      ptr == reinterpret_cast<void*>(0x2) ||
+      ptr == reinterpret_cast<void*>(0x3) ||
+      ptr == reinterpret_cast<void*>(-1)) {
     static HMODULE openglModule = GetModuleHandleA("opengl32.dll");
     if (openglModule != nullptr) {
-      ptr = reinterpret_cast<GLFWglproc>(GetProcAddress(openglModule, name));
+      ptr = reinterpret_cast<void*>(GetProcAddress(openglModule, name));
     } else {
       ptr = nullptr;
     }
@@ -45,8 +55,8 @@ GLFWglproc resolveGlSymbol(const char* name) {
 }
 
 template <typename FnPtr>
-bool loadFn(FnPtr& dst, const char* name, std::string* outError) {
-  GLFWglproc sym = resolveGlSymbol(name);
+bool loadFn(FnPtr& dst, const char* name, GlProcResolverFn resolver, void* userData, std::string* outError) {
+  void* sym = resolveGlSymbol(name, resolver, userData);
   if (!sym) {
     if (outError) {
       *outError = std::string("Missing OpenGL symbol: ") + name;
@@ -58,72 +68,80 @@ bool loadFn(FnPtr& dst, const char* name, std::string* outError) {
 }
 
 template <typename FnPtr>
-void loadOptionalFn(FnPtr& dst, const char* name) {
-  GLFWglproc sym = resolveGlSymbol(name);
+void loadOptionalFn(FnPtr& dst, const char* name, GlProcResolverFn resolver, void* userData) {
+  void* sym = resolveGlSymbol(name, resolver, userData);
   dst = reinterpret_cast<FnPtr>(sym);
 }
 
 }  // namespace
 
-bool loadGlProcs(GlProcs& p, std::string* outError) {
+bool loadGlProcs(GlProcs& p, GlProcResolverFn resolver, void* userData, std::string* outError) {
+#ifndef IOTA_RHI_GL45_USE_GLFW
+  if (resolver == nullptr) {
+    if (outError) {
+      *outError = "No OpenGL symbol resolver provided (iota_rhi_gl45 built without GLFW)";
+    }
+    return false;
+  }
+#endif
   const bool coreOk =
-      loadFn(p.CreateShader, "glCreateShader", outError) &&
-      loadFn(p.ShaderSource, "glShaderSource", outError) &&
-      loadFn(p.CompileShader, "glCompileShader", outError) &&
-      loadFn(p.GetShaderiv, "glGetShaderiv", outError) &&
-      loadFn(p.GetShaderInfoLog, "glGetShaderInfoLog", outError) &&
-      loadFn(p.DeleteShader, "glDeleteShader", outError) &&
-      loadFn(p.CreateProgram, "glCreateProgram", outError) &&
-      loadFn(p.AttachShader, "glAttachShader", outError) &&
-      loadFn(p.LinkProgram, "glLinkProgram", outError) &&
-      loadFn(p.GetProgramiv, "glGetProgramiv", outError) &&
-      loadFn(p.GetProgramInfoLog, "glGetProgramInfoLog", outError) &&
-      loadFn(p.UseProgram, "glUseProgram", outError) &&
-      loadFn(p.DeleteProgram, "glDeleteProgram", outError) &&
-      loadFn(p.GetUniformLocation, "glGetUniformLocation", outError) &&
-      loadFn(p.Uniform1i, "glUniform1i", outError) &&
-      loadFn(p.Uniform1f, "glUniform1f", outError) &&
-      loadFn(p.Uniform2f, "glUniform2f", outError) &&
-      loadFn(p.Uniform3f, "glUniform3f", outError) &&
-      loadFn(p.Uniform4f, "glUniform4f", outError) &&
-      loadFn(p.UniformMatrix4fv, "glUniformMatrix4fv", outError) &&
-      loadFn(p.GenVertexArrays, "glGenVertexArrays", outError) &&
-      loadFn(p.DeleteVertexArrays, "glDeleteVertexArrays", outError) &&
-      loadFn(p.BindVertexArray, "glBindVertexArray", outError) &&
-      loadFn(p.GenBuffers, "glGenBuffers", outError) &&
-      loadFn(p.DeleteBuffers, "glDeleteBuffers", outError) &&
-      loadFn(p.BindBuffer, "glBindBuffer", outError) &&
-      loadFn(p.BufferData, "glBufferData", outError) &&
-      loadFn(p.BufferSubData, "glBufferSubData", outError) &&
-      loadFn(p.BufferStorage, "glBufferStorage", outError) &&
-      loadFn(p.MapBufferRange, "glMapBufferRange", outError) &&
-      loadFn(p.UnmapBuffer, "glUnmapBuffer", outError) &&
-      loadFn(p.DrawElementsBaseVertex, "glDrawElementsBaseVertex", outError) &&
-      loadFn(p.VertexAttribDivisor, "glVertexAttribDivisor", outError) &&
-      loadFn(p.DrawElementsInstanced, "glDrawElementsInstanced", outError) &&
-      loadFn(p.FenceSync, "glFenceSync", outError) &&
-      loadFn(p.ClientWaitSync, "glClientWaitSync", outError) &&
-      loadFn(p.DeleteSync, "glDeleteSync", outError) &&
-      loadFn(p.EnableVertexAttribArray, "glEnableVertexAttribArray", outError) &&
-      loadFn(p.VertexAttribPointer, "glVertexAttribPointer", outError) &&
-      loadFn(p.ActiveTexture, "glActiveTexture", outError) &&
-      loadFn(p.GenerateMipmap, "glGenerateMipmap", outError) &&
-      loadFn(p.GenFramebuffers, "glGenFramebuffers", outError) &&
-      loadFn(p.DeleteFramebuffers, "glDeleteFramebuffers", outError) &&
-      loadFn(p.BindFramebuffer, "glBindFramebuffer", outError) &&
-      loadFn(p.FramebufferTexture2D, "glFramebufferTexture2D", outError) &&
-      loadFn(p.CheckFramebufferStatus, "glCheckFramebufferStatus", outError) &&
-      loadFn(p.BlendFuncSeparate, "glBlendFuncSeparate", outError) &&
-      loadFn(p.BlendEquation, "glBlendEquation", outError);
+      loadFn(p.CreateShader, "glCreateShader", resolver, userData, outError) &&
+      loadFn(p.ShaderSource, "glShaderSource", resolver, userData, outError) &&
+      loadFn(p.CompileShader, "glCompileShader", resolver, userData, outError) &&
+      loadFn(p.GetShaderiv, "glGetShaderiv", resolver, userData, outError) &&
+      loadFn(p.GetShaderInfoLog, "glGetShaderInfoLog", resolver, userData, outError) &&
+      loadFn(p.DeleteShader, "glDeleteShader", resolver, userData, outError) &&
+      loadFn(p.CreateProgram, "glCreateProgram", resolver, userData, outError) &&
+      loadFn(p.AttachShader, "glAttachShader", resolver, userData, outError) &&
+      loadFn(p.LinkProgram, "glLinkProgram", resolver, userData, outError) &&
+      loadFn(p.GetProgramiv, "glGetProgramiv", resolver, userData, outError) &&
+      loadFn(p.GetProgramInfoLog, "glGetProgramInfoLog", resolver, userData, outError) &&
+      loadFn(p.UseProgram, "glUseProgram", resolver, userData, outError) &&
+      loadFn(p.DeleteProgram, "glDeleteProgram", resolver, userData, outError) &&
+      loadFn(p.GetUniformLocation, "glGetUniformLocation", resolver, userData, outError) &&
+      loadFn(p.Uniform1i, "glUniform1i", resolver, userData, outError) &&
+      loadFn(p.Uniform1f, "glUniform1f", resolver, userData, outError) &&
+      loadFn(p.Uniform2f, "glUniform2f", resolver, userData, outError) &&
+      loadFn(p.Uniform3f, "glUniform3f", resolver, userData, outError) &&
+      loadFn(p.Uniform4f, "glUniform4f", resolver, userData, outError) &&
+      loadFn(p.UniformMatrix4fv, "glUniformMatrix4fv", resolver, userData, outError) &&
+      loadFn(p.GenVertexArrays, "glGenVertexArrays", resolver, userData, outError) &&
+      loadFn(p.DeleteVertexArrays, "glDeleteVertexArrays", resolver, userData, outError) &&
+      loadFn(p.BindVertexArray, "glBindVertexArray", resolver, userData, outError) &&
+      loadFn(p.GenBuffers, "glGenBuffers", resolver, userData, outError) &&
+      loadFn(p.DeleteBuffers, "glDeleteBuffers", resolver, userData, outError) &&
+      loadFn(p.BindBuffer, "glBindBuffer", resolver, userData, outError) &&
+      loadFn(p.BufferData, "glBufferData", resolver, userData, outError) &&
+      loadFn(p.BufferSubData, "glBufferSubData", resolver, userData, outError) &&
+      loadFn(p.BufferStorage, "glBufferStorage", resolver, userData, outError) &&
+      loadFn(p.MapBufferRange, "glMapBufferRange", resolver, userData, outError) &&
+      loadFn(p.UnmapBuffer, "glUnmapBuffer", resolver, userData, outError) &&
+      loadFn(p.DrawElementsBaseVertex, "glDrawElementsBaseVertex", resolver, userData, outError) &&
+      loadFn(p.VertexAttribDivisor, "glVertexAttribDivisor", resolver, userData, outError) &&
+      loadFn(p.DrawElementsInstanced, "glDrawElementsInstanced", resolver, userData, outError) &&
+      loadFn(p.FenceSync, "glFenceSync", resolver, userData, outError) &&
+      loadFn(p.ClientWaitSync, "glClientWaitSync", resolver, userData, outError) &&
+      loadFn(p.DeleteSync, "glDeleteSync", resolver, userData, outError) &&
+      loadFn(p.EnableVertexAttribArray, "glEnableVertexAttribArray", resolver, userData, outError) &&
+      loadFn(p.VertexAttribPointer, "glVertexAttribPointer", resolver, userData, outError) &&
+      loadFn(p.ActiveTexture, "glActiveTexture", resolver, userData, outError) &&
+      loadFn(p.GenerateMipmap, "glGenerateMipmap", resolver, userData, outError) &&
+      loadFn(p.GenFramebuffers, "glGenFramebuffers", resolver, userData, outError) &&
+      loadFn(p.DeleteFramebuffers, "glDeleteFramebuffers", resolver, userData, outError) &&
+      loadFn(p.BindFramebuffer, "glBindFramebuffer", resolver, userData, outError) &&
+      loadFn(p.FramebufferTexture2D, "glFramebufferTexture2D", resolver, userData, outError) &&
+      loadFn(p.CheckFramebufferStatus, "glCheckFramebufferStatus", resolver, userData, outError) &&
+      loadFn(p.BlendFuncSeparate, "glBlendFuncSeparate", resolver, userData, outError) &&
+      loadFn(p.BlendEquation, "glBlendEquation", resolver, userData, outError);
 
   if (coreOk) {
-    loadOptionalFn(p.DrawElementsInstancedBaseInstance, "glDrawElementsInstancedBaseInstance");
-    loadOptionalFn(p.GenQueries, "glGenQueries");
-    loadOptionalFn(p.DeleteQueries, "glDeleteQueries");
-    loadOptionalFn(p.BeginQuery, "glBeginQuery");
-    loadOptionalFn(p.EndQuery, "glEndQuery");
-    loadOptionalFn(p.GetQueryObjectiv, "glGetQueryObjectiv");
-    loadOptionalFn(p.GetQueryObjectui64v, "glGetQueryObjectui64v");
+    loadOptionalFn(p.DrawElementsInstancedBaseInstance, "glDrawElementsInstancedBaseInstance", resolver, userData);
+    loadOptionalFn(p.GenQueries, "glGenQueries", resolver, userData);
+    loadOptionalFn(p.DeleteQueries, "glDeleteQueries", resolver, userData);
+    loadOptionalFn(p.BeginQuery, "glBeginQuery", resolver, userData);
+    loadOptionalFn(p.EndQuery, "glEndQuery", resolver, userData);
+    loadOptionalFn(p.GetQueryObjectiv, "glGetQueryObjectiv", resolver, userData);
+    loadOptionalFn(p.GetQueryObjectui64v, "glGetQueryObjectui64v", resolver, userData);
   }
   return coreOk;
 }
