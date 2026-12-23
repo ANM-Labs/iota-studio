@@ -1,0 +1,137 @@
+// Copyright (C) 2026 Vorlie
+// This file is part of Iota Studio.
+//
+// Iota Studio is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Iota Studio is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+//
+// See the LICENSE file for the full license text.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include "preview_render_host.hpp"
+#include "theme_manager.hpp"
+
+#include "iota/audio/audio_engine.hpp"
+#include "iota/editor_core/command_registry.hpp"
+#include "iota/editor_core/document_store.hpp"
+#include "iota/editor_core/selection_model.hpp"
+#include "iota/editor_core/transport_controller.hpp"
+
+#include <QElapsedTimer>
+#include <QMainWindow>
+#include <QPointer>
+#include <QTimer>
+
+#include <filesystem>
+#include <vector>
+
+class QAction;
+class QComboBox;
+class QLabel;
+class QToolButton;
+class QTreeWidget;
+class QWidget;
+
+namespace iota::studio_qt {
+
+class TimelineStripWidget;
+class ViewportGLWidget;
+class WorkspaceDockManager;
+
+class StudioMainWindow : public QMainWindow {
+  Q_OBJECT
+
+ public:
+  explicit StudioMainWindow(ThemeManager& themeManager, QWidget* parent = nullptr);
+  ~StudioMainWindow() override;
+
+  bool openProjectFile(const std::filesystem::path& path);
+  void loadStarterProject();
+
+ protected:
+  void closeEvent(QCloseEvent* event) override;
+
+ private:
+  void setupCommands();
+  void setupUi();
+  void setupMenusAndToolbar();
+  void setupRenderLoop();
+  void applyThemeTokens(const EditorSurfaceTokens& tokens);
+
+  void refreshWindowTitle();
+  void refreshCompositionViews();
+  void refreshInspectorSummary();
+  void refreshCommandStates();
+  void updatePlayButtonVisual();
+  void updateTimecodeAndHud();
+
+  void actionNewProject();
+  void actionOpenProject();
+  void actionOpenAudio();
+  void actionLoadTestTone();
+  void actionSaveProject();
+  void actionSaveProjectAs();
+  void actionUndo();
+  void actionRedo();
+  void actionResetSimulation();
+  void actionTogglePlayPause();
+  void actionStop();
+  void actionStepFrames(int delta);
+  void openSecondaryViewport();
+  void showAboutDialog();
+
+  void onRenderTick();
+  void saveWindowSettings() const;
+  void restoreWindowSettings();
+
+  ThemeManager& theme_;
+
+  // Phase 0 UI-independent services
+  iota::editor_core::DocumentStore document_;
+  iota::editor_core::ElementSelection selection_;
+  iota::editor_core::ViewportTargetState viewportTarget_;
+  iota::editor_core::TransportController transport_;
+  iota::editor_core::CommandRegistry commands_;
+  iota::audio::AudioEngine audio_;
+
+  // Persistent offscreen GL 4.5 host (decoupled from volatile viewports)
+  PreviewRenderHost renderHost_;
+  WorkspaceDockManager* dockManager_ = nullptr;
+
+  ViewportGLWidget* viewport_ = nullptr;
+  std::vector<QPointer<QWidget>> secondaryViewports_;
+
+  QTreeWidget* compTree_ = nullptr;
+  QLabel* inspectorSummaryLabel_ = nullptr;
+  TimelineStripWidget* timelineStrip_ = nullptr;
+  QComboBox* compCombo_ = nullptr;
+  QToolButton* lockPinBtn_ = nullptr;
+  QComboBox* resCombo_ = nullptr;
+  QLabel* timecodeLabel_ = nullptr;
+  QLabel* statusStatsLabel_ = nullptr;
+
+  QAction* actUndo_ = nullptr;
+  QAction* actRedo_ = nullptr;
+  QAction* actSave_ = nullptr;
+  QAction* actPlayPause_ = nullptr;
+  QAction* actShowHud_ = nullptr;
+
+  QTimer renderTimer_;
+  QElapsedTimer frameClock_;
+  qint64 lastTickNs_ = 0;
+  qint64 lastLabelUpdateNs_ = 0;
+  int previewWidth_ = 1280;
+  int previewHeight_ = 720;
+  int targetFps_ = 60;
+  bool shutDown_ = false;
+  bool updatingUi_ = false;
+};
+
+}  // namespace iota::studio_qt

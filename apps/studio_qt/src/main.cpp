@@ -14,12 +14,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "preview_render_host.hpp"
+#include "studio_main_window.hpp"
 #include "svg_icon_engine.hpp"
 #include "theme_manager.hpp"
 #include "viewport_gl_widget.hpp"
 
 #include "iota/audio/audio_decoder.hpp"
 #include "iota/audio/audio_engine.hpp"
+#include "iota/core/utf8_path.hpp"
 #include "iota/model/scene.hpp"
 
 #include <QApplication>
@@ -203,9 +205,11 @@ int main(int argc, char* argv[]) {
   QCommandLineOption glValOpt(QStringLiteral("gl-validation-test"), QStringLiteral("Run OpenGL viewport lifecycle validation."));
   parser.addOption(smokeOpt);
   parser.addOption(glValOpt);
+  parser.addPositionalArgument(QStringLiteral("project"), QStringLiteral("Optional .iota/.viz/.json project to open."));
   parser.process(app);
 
   iota::studio_qt::ThemeManager theme;
+  theme.loadSettings();
   theme.apply();
 
   if (parser.isSet(smokeOpt)) {
@@ -215,5 +219,11 @@ int main(int argc, char* argv[]) {
     return runGlValidationTest(theme);
   }
 
-  return 0;
+  iota::studio_qt::StudioMainWindow win(theme);
+  const QStringList args = parser.positionalArguments();
+  if (!args.isEmpty()) {
+    win.openProjectFile(iota::core::pathFromUtf8(args.first().toStdString()));
+  }
+  win.show();
+  return app.exec();
 }

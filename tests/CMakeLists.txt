@@ -99,3 +99,6 @@ iota_configure_target(iota_tests)
 
 add_test(NAME iota_tests COMMAND iota_tests)
 add_test(NAME iota_studio_smoke_test COMMAND $<TARGET_FILE:iota_studio> --smoke-test)
+if(TARGET iota_studio_qt)
+  add_test(NAME iota_studio_qt_smoke_test COMMAND $<TARGET_FILE:iota_studio_qt> --smoke-test)
+endif()

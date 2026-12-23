@@ -24,6 +24,12 @@ add_executable(iota_studio_qt
   src/preview_render_host.cpp
   src/viewport_gl_widget.hpp
   src/viewport_gl_widget.cpp
+  src/workspace_dock_manager.hpp
+  src/workspace_dock_manager.cpp
+  src/timeline_strip_widget.hpp
+  src/timeline_strip_widget.cpp
+  src/studio_main_window.hpp
+  src/studio_main_window.cpp
 )
 
 set_target_properties(iota_studio_qt PROPERTIES
@@ -72,7 +78,3 @@ add_custom_command(TARGET iota_studio_qt POST_BUILD
     "$<TARGET_FILE_DIR:iota_studio_qt>/assets/icon.png"
   COMMENT "Copying starter templates and icon for iota_studio_qt"
 )
-
-if(IOTA_BUILD_TESTS)
-  add_test(NAME iota_studio_qt_smoke_test COMMAND $<TARGET_FILE:iota_studio_qt> --smoke-test)
-endif()
