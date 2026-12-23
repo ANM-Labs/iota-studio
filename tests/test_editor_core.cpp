@@ -17,7 +17,10 @@
 
 #include "iota/audio/audio_decoder.hpp"
 #include "iota/audio/audio_engine.hpp"
+#include "iota/editor_core/clipboard_service.hpp"
+#include "iota/editor_core/command_registry.hpp"
 #include "iota/editor_core/document_store.hpp"
+#include "iota/editor_core/edit_commands.hpp"
 #include "iota/editor_core/selection_model.hpp"
 #include "iota/editor_core/transport_controller.hpp"
 #include "iota/model/scene.hpp"
@@ -202,4 +205,141 @@ TEST_CASE("TransportController frame stepping, work-area loop, and timecode form
   CHECK(iota::editor_core::TransportController::formatTimecode(3661.25, 60, iota::editor_core::TimecodeFormat::Smpte) == "01:01:01:15");
   CHECK(iota::editor_core::TransportController::formatTimecode(12.34, 60, iota::editor_core::TimecodeFormat::Seconds) == "12.34s");
   CHECK(iota::editor_core::TransportController::formatTimecode(2.0, 60, iota::editor_core::TimecodeFormat::Frames) == "120f");
+}
+
+TEST_CASE("ClipboardService and EditCommands handle layer, lock, keyframe, work-area, and marker edits") {
+  struct MockClipboard final : iota::editor_core::ISystemClipboard {
+    std::string text;
+    mutable int reads = 0;
+    std::string readText() const override {
+      ++reads;
+      return text;
+    }
+    void writeText(std::string_view t) override { text = std::string(t); }
+  };
+
+  MockClipboard sys;
+  iota::editor_core::ClipboardService clip;
+  iota::model::Project proj = iota::model::createStarterProject();
+  iota::model::ensureCompositionIds(proj);
+  REQUIRE(proj.compositions[0].elements.size() >= 3);
+
+  iota::editor_core::ElementSelection sel;
+  const size_t initialCount = proj.compositions[0].elements.size();
+
+  // Copy & paste via system clipboard JSON round-trip
+  sel.selectSingleElement(0, 1);
+  auto cRes = iota::editor_core::edits::copySelection(proj, sel, clip, &sys);
+  CHECK_FALSE(cRes.mutated);
+  CHECK(!sys.text.empty());
+
+  // Probe throttle test on a fresh ClipboardService reading from sys
+  iota::editor_core::ClipboardService probeClip;
+  CHECK(probeClip.hasHierarchyClipboard(&sys, 1.0, false));
+  CHECK(sys.reads == 1);
+  CHECK(probeClip.hasHierarchyClipboard(&sys, 1.2, false));
+  CHECK(sys.reads == 1);  // cached within 0.75s
+  CHECK(probeClip.hasHierarchyClipboard(&sys, 1.2, true));
+  CHECK(sys.reads == 2);  // forceRefresh bypassed cache
+
+  auto pRes = iota::editor_core::edits::pasteHierarchyClipboard(proj, sel, probeClip, &sys);
+  CHECK(pRes.mutated);
+  CHECK(proj.compositions[0].elements.size() == initialCount + 1u);
+
+  // Locked layer rejects cut & delete
+  proj.compositions[0].elements[1].props.setBool("locked", true, "0_general", "b");
+  sel.selectSingleElement(0, 1);
+  auto cutLocked = iota::editor_core::edits::cutSelection(proj, sel, clip, &sys);
+  CHECK_FALSE(cutLocked.mutated);
+  CHECK(cutLocked.statusMessage.find("locked") != std::string::npos);
+  auto delLocked = iota::editor_core::edits::deleteSelection(proj, sel);
+  CHECK_FALSE(delLocked.mutated);
+
+  // Unlock and duplicate/nudge/split/trim/align/delete
+  proj.compositions[0].elements[1].props.setBool("locked", false, "0_general", "b");
+  auto dupRes = iota::editor_core::edits::duplicateSelection(proj, sel);
+  CHECK(dupRes.mutated);
+  CHECK(proj.compositions[0].elements.size() == initialCount + 2u);
+
+  auto nudgeRes = iota::editor_core::edits::nudgeSelection(proj, sel, 1, false);
+  CHECK(nudgeRes.mutated);
+
+  auto trimRes = iota::editor_core::edits::trimOrAlignSelectedLayers(proj, sel, 0, 2.5, true, false);
+  if (trimRes.mutated) {
+    CHECK(trimRes.undoLabel == "Trim Layer Out-Point");
+  }
+
+  // Keyframe copy/paste/easyEase/adjacent jump/delete
+  iota::model::KeyframeTrack tr;
+  tr.compositionIndex = 0;
+  tr.elementIndex = 0;
+  tr.propertyPath = "opacity";
+  tr.valueType = iota::model::KeyframeValueType::Float;
+  tr.keyframes.push_back({1.0, 0.0f});
+  tr.keyframes.push_back({2.0, 1.0f});
+  proj.desktopTracks.push_back(tr);
+
+  iota::editor_core::KeyframeSelection ksel;
+  ksel.selectedKeys = {{0, 0}, {0, 1}};
+  ksel.syncPrimaryKeyFromSelection();
+  auto kcRes = iota::editor_core::edits::copyKeyframes(proj, ksel, clip);
+  CHECK(clip.hasKeyframes());
+  CHECK(kcRes.statusMessage.find("2") != std::string::npos);
+
+  auto eeRes = iota::editor_core::edits::applyEasyEase(proj, ksel, iota::model::KeyframeEasing::EaseInOut);
+  CHECK(eeRes.mutated);
+
+  sel.selectSingleElement(0, 0);
+  auto adj = iota::editor_core::edits::findAdjacentKeyframeGlobalTime(proj, sel, 0, 0.5, 60, true);
+  REQUIRE(adj.has_value());
+  CHECK(*adj == doctest::Approx(1.0));
+
+  auto kpRes = iota::editor_core::edits::pasteKeyframes(proj, sel, ksel, clip, 0, 4.0, 60);
+  CHECK(kpRes.mutated);
+  CHECK(proj.desktopTracks[0].keyframes.size() == 4u);
+
+  auto kdRes = iota::editor_core::edits::deleteKeyframes(proj, ksel);
+  CHECK(kdRes.mutated);
+  CHECK(proj.desktopTracks[0].keyframes.size() == 2u);
+
+  // Work area & markers
+  CHECK(iota::editor_core::edits::setWorkAreaBound(proj, false, 1.0, 10.0).mutated);
+  CHECK(proj.metadata.workAreaStartSec == doctest::Approx(1.0));
+  CHECK(iota::editor_core::edits::setWorkAreaBound(proj, true, 5.0, 10.0).mutated);
+  CHECK(proj.metadata.workAreaEndSec == doctest::Approx(5.0));
+
+  CHECK(iota::editor_core::edits::addTimelineMarker(proj, 6.0, "Late").mutated);
+  CHECK(iota::editor_core::edits::addTimelineMarker(proj, 2.0, "Early").mutated);
+  REQUIRE(proj.metadata.markers.size() == 2u);
+  CHECK(proj.metadata.markers[0].label == "Early");
+  CHECK(proj.metadata.markers[1].label == "Late");
+}
+
+TEST_CASE("CommandRegistry registers, gates enabled state, executes, and searches") {
+  iota::editor_core::CommandRegistry reg;
+  bool allowSave = false;
+  int saveCalls = 0;
+  int undoCalls = 0;
+
+  reg.registerCommand({std::string(iota::editor_core::cmd::kFileSave), "Save Project", "File", "Ctrl+S",
+                       [&]() { return allowSave; }, [&]() { ++saveCalls; }});
+  reg.registerCommand({std::string(iota::editor_core::cmd::kEditUndo), "Undo Edit", "Edit", "Ctrl+Z",
+                       nullptr, [&]() { ++undoCalls; }});
+
+  CHECK_FALSE(reg.canExecute(iota::editor_core::cmd::kFileSave));
+  CHECK_FALSE(reg.execute(iota::editor_core::cmd::kFileSave));
+  CHECK(saveCalls == 0);
+
+  allowSave = true;
+  CHECK(reg.canExecute(iota::editor_core::cmd::kFileSave));
+  CHECK(reg.execute(iota::editor_core::cmd::kFileSave));
+  CHECK(saveCalls == 1);
+
+  CHECK(reg.execute(iota::editor_core::cmd::kEditUndo));
+  CHECK(undoCalls == 1);
+
+  CHECK(reg.search("ctrl+z").size() == 1u);
+  CHECK(reg.search("save").size() == 1u);
+  CHECK(reg.search("").size() == 2u);
+  CHECK(reg.search("nonexistent").empty());
 }

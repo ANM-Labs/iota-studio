@@ -30,7 +30,10 @@
 #include "iota/audio/audio_engine.hpp"
 #include "iota/core/update_checker.hpp"
 #include "iota/discord/discord_presence.hpp"
+#include "iota/editor_core/clipboard_service.hpp"
+#include "iota/editor_core/command_registry.hpp"
 #include "iota/editor_core/document_store.hpp"
+#include "iota/editor_core/edit_commands.hpp"
 #include "iota/editor_core/selection_model.hpp"
 #include "iota/editor_core/transport_controller.hpp"
 #include "iota/engine/scene_renderer.hpp"
@@ -110,6 +113,8 @@ class EditorApp {
   void openShaderInEditor(std::string_view assetName);
   void openDocsForElement(iota::model::ElementType type);
   void openExternalUrl(const std::string& url);
+  void registerEditorCommands();
+  void applyEditResult(const iota::editor_core::EditResult& res);
   void handleShortcuts();
 
   void pushUndoState(std::string label);
@@ -255,9 +260,8 @@ class EditorApp {
   bool& viewportCompLocked_{viewportTarget_.viewportCompLocked};      // When true, Viewport stays pinned while switching Timeline tabs
   std::unordered_set<std::string> separatedVec2Props_;
   bool requestResetDockLayout_ = false;
-  iota::model::HierarchyClipboard hierarchyClipboard_;
-  mutable bool cachedSystemClipboardValid_ = false;
-  mutable double lastClipboardProbeTime_ = -10.0;
+  iota::editor_core::ClipboardService clipboard_;
+  iota::editor_core::CommandRegistry commands_;
   ProjectManagerModalState projectManagerState_;
   iota::preset_io::ProjectLibrary projectLibrary_;
   std::vector<iota::preset_io::BundledTemplateInfo> bundledTemplates_;

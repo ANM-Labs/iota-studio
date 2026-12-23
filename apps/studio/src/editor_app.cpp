@@ -54,6 +54,29 @@
 
 namespace iota::studio {
 
+namespace {
+
+class ImGuiSystemClipboard final : public iota::editor_core::ISystemClipboard {
+ public:
+  explicit ImGuiSystemClipboard(bool active) noexcept : active_(active) {}
+
+  [[nodiscard]] std::string readText() const override {
+    if (!active_) return {};
+    const char* txt = ImGui::GetClipboardText();
+    return (txt != nullptr) ? std::string(txt) : std::string{};
+  }
+
+  void writeText(std::string_view text) override {
+    if (!active_) return;
+    std::string nulTerminated(text);
+    ImGui::SetClipboardText(nulTerminated.c_str());
+  }
+
+ private:
+  bool active_ = false;
+};
+
+}  // namespace
 
 EditorApp::EditorApp() = default;
 
@@ -206,6 +229,7 @@ bool EditorApp::initialize(bool headlessSmokeTest) {
   updateWindowTitle();
 
   actionLoadBuiltinTestTone(110.0f);
+  registerEditorCommands();
   lastWallTimeSec_ = glfwGetTime();
   return true;
 }
@@ -662,6 +686,140 @@ int EditorApp::runSmokeTest() {
   return 0;
 }
 
+void EditorApp::registerEditorCommands() {
+  namespace cmd = iota::editor_core::cmd;
+  commands_.clear();
+  commands_.registerCommand({std::string(cmd::kFileNew), "New / Project Manager", "File", "Ctrl+N",
+                             nullptr, [this]() { openProjectManagerModal_ = true; }});
+  commands_.registerCommand({std::string(cmd::kFileOpen), "Open Project / Preset", "File", "Ctrl+O",
+                             nullptr, [this]() { actionOpenPreset(); }});
+  commands_.registerCommand({std::string(cmd::kFileSave), "Save Project", "File", "Ctrl+S",
+                             nullptr, [this]() { saveCurrentProject(); }});
+  commands_.registerCommand({std::string(cmd::kFileSaveAs), "Save Project As", "File", "Ctrl+Shift+S",
+                             nullptr, [this]() { saveProjectAsDialog("iota"); }});
+
+  commands_.registerCommand({std::string(cmd::kEditUndo), "Undo", "Edit", "Ctrl+Z",
+                             [this]() { return undoStack_.canUndo(); }, [this]() { actionUndo(); }});
+  commands_.registerCommand({std::string(cmd::kEditRedo), "Redo", "Edit", "Ctrl+Y",
+                             [this]() { return undoStack_.canRedo(); }, [this]() { actionRedo(); }});
+  commands_.registerCommand({std::string(cmd::kEditCopy), "Copy", "Edit", "Ctrl+C",
+                             nullptr, [this]() {
+                               if (timelineState_.windowFocused && !timelineState_.selectedKeys.empty()) {
+                                 actionCopyTimelineKeyframes();
+                               } else {
+                                 actionCopySelection();
+                               }
+                             }});
+  commands_.registerCommand({std::string(cmd::kEditCut), "Cut", "Edit", "Ctrl+X",
+                             nullptr, [this]() {
+                               if (timelineState_.windowFocused && !timelineState_.selectedKeys.empty()) {
+                                 actionCopyTimelineKeyframes();
+                                 actionDeleteTimelineKeyframes();
+                               } else {
+                                 actionCutSelection();
+                               }
+                             }});
+  commands_.registerCommand({std::string(cmd::kEditPaste), "Paste", "Edit", "Ctrl+V",
+                             nullptr, [this]() {
+                               if (timelineState_.windowFocused && clipboard_.hasKeyframes()) {
+                                 actionPasteTimelineKeyframes();
+                               } else {
+                                 actionPasteClipboard();
+                               }
+                             }});
+  commands_.registerCommand({std::string(cmd::kEditDuplicate), "Duplicate", "Edit", "Ctrl+D",
+                             nullptr, [this]() { actionDuplicateSelection(); }});
+  commands_.registerCommand({std::string(cmd::kEditDelete), "Delete", "Edit", "Del",
+                             nullptr, [this]() {
+                               if (timelineState_.windowFocused && !timelineState_.selectedKeys.empty()) {
+                                 actionDeleteTimelineKeyframes();
+                               } else {
+                                 actionDeleteSelection();
+                               }
+                             }});
+  commands_.registerCommand({std::string(cmd::kEditPrecompose), "Pre-Compose Layers", "Edit", "Ctrl+Shift+C",
+                             nullptr, [this]() { actionPrecomposeSelection(); }});
+  commands_.registerCommand({std::string(cmd::kEditSplitLayer), "Split Layer at Playhead", "Edit", "Ctrl+Shift+D",
+                             nullptr, [this]() { actionSplitSelectedLayers(); }});
+  commands_.registerCommand({std::string(cmd::kEditNudgeUp), "Move Layer Up", "Edit", "Ctrl+Up",
+                             nullptr, [this]() { actionNudgeSelection(+1, false); }});
+  commands_.registerCommand({std::string(cmd::kEditNudgeDown), "Move Layer Down", "Edit", "Ctrl+Down",
+                             nullptr, [this]() { actionNudgeSelection(-1, false); }});
+  commands_.registerCommand({std::string(cmd::kEditMoveTop), "Move Layer to Top", "Edit", "Ctrl+Shift+Up",
+                             nullptr, [this]() { actionNudgeSelection(+1, true); }});
+  commands_.registerCommand({std::string(cmd::kEditMoveBottom), "Move Layer to Bottom", "Edit", "Ctrl+Shift+Down",
+                             nullptr, [this]() { actionNudgeSelection(-1, true); }});
+
+  commands_.registerCommand({std::string(cmd::kTimelineTogglePlay), "Play / Pause", "Timeline", "Space",
+                             nullptr, [this]() { transport_.togglePlayPause(audio_); }});
+  commands_.registerCommand({std::string(cmd::kTimelineStepPrevFrame), "Step Back 1 Frame", "Timeline", "Left",
+                             nullptr, [this]() { actionStepFrames(-1); }});
+  commands_.registerCommand({std::string(cmd::kTimelineStepNextFrame), "Step Forward 1 Frame", "Timeline", "Right",
+                             nullptr, [this]() { actionStepFrames(+1); }});
+  commands_.registerCommand({std::string(cmd::kTimelineStepPrev10Frames), "Step Back 10 Frames", "Timeline", "Shift+Left",
+                             nullptr, [this]() { actionStepFrames(-10); }});
+  commands_.registerCommand({std::string(cmd::kTimelineStepNext10Frames), "Step Forward 10 Frames", "Timeline", "Shift+Right",
+                             nullptr, [this]() { actionStepFrames(+10); }});
+  commands_.registerCommand({std::string(cmd::kTimelineJumpPrevKey), "Jump to Previous Keyframe", "Timeline", "J",
+                             nullptr, [this]() { actionJumpToAdjacentKeyframe(false); }});
+  commands_.registerCommand({std::string(cmd::kTimelineJumpNextKey), "Jump to Next Keyframe", "Timeline", "K",
+                             nullptr, [this]() { actionJumpToAdjacentKeyframe(true); }});
+  commands_.registerCommand({std::string(cmd::kTimelineEasyEase), "Easy Ease", "Timeline", "F9",
+                             nullptr, [this]() { actionApplyEasyEase(iota::model::KeyframeEasing::EaseInOut); }});
+  commands_.registerCommand({std::string(cmd::kTimelineEasyEaseIn), "Easy Ease In", "Timeline", "Shift+F9",
+                             nullptr, [this]() { actionApplyEasyEase(iota::model::KeyframeEasing::EaseIn); }});
+  commands_.registerCommand({std::string(cmd::kTimelineEasyEaseOut), "Easy Ease Out", "Timeline", "Ctrl+Shift+F9",
+                             nullptr, [this]() { actionApplyEasyEase(iota::model::KeyframeEasing::EaseOut); }});
+  commands_.registerCommand({std::string(cmd::kTimelineSetWorkAreaStart), "Set Work Area Start", "Timeline", "B",
+                             nullptr, [this]() {
+                               applyEditResult(iota::editor_core::edits::setWorkAreaBound(
+                                   project_, false, audio_.currentTimeSeconds(), audio_.durationSeconds()));
+                             }});
+  commands_.registerCommand({std::string(cmd::kTimelineSetWorkAreaEnd), "Set Work Area End", "Timeline", "N",
+                             nullptr, [this]() {
+                               applyEditResult(iota::editor_core::edits::setWorkAreaBound(
+                                   project_, true, audio_.currentTimeSeconds(), audio_.durationSeconds()));
+                             }});
+  commands_.registerCommand({std::string(cmd::kTimelineAddMarker), "Add Timeline Marker", "Timeline", "M",
+                             nullptr, [this]() {
+                               applyEditResult(iota::editor_core::edits::addTimelineMarker(
+                                   project_, audio_.currentTimeSeconds()));
+                             }});
+  commands_.registerCommand({std::string(cmd::kTimelineTrimIn), "Trim Layer In-Point", "Timeline", "Alt+[",
+                             nullptr, [this]() { actionTrimOrAlignLayer(false, false); }});
+  commands_.registerCommand({std::string(cmd::kTimelineTrimOut), "Trim Layer Out-Point", "Timeline", "Alt+]",
+                             nullptr, [this]() { actionTrimOrAlignLayer(true, false); }});
+  commands_.registerCommand({std::string(cmd::kTimelineAlignIn), "Align Layer In-Point", "Timeline", "[",
+                             nullptr, [this]() { actionTrimOrAlignLayer(false, true); }});
+  commands_.registerCommand({std::string(cmd::kTimelineAlignOut), "Align Layer Out-Point", "Timeline", "]",
+                             nullptr, [this]() { actionTrimOrAlignLayer(true, true); }});
+
+  commands_.registerCommand({std::string(cmd::kViewToggleDocs), "Toggle Documentation", "View", "F1",
+                             nullptr, [this]() {
+                               showDocsPanel_ = !showDocsPanel_;
+                               if (showDocsPanel_) docsPanelState_.focusRequested = true;
+                             }});
+  commands_.registerCommand({std::string(cmd::kViewCyclePerfOverlay), "Cycle Performance Overlay", "View", "F3",
+                             nullptr, [this]() { perfOverlay_.cycleMode(); }});
+  commands_.registerCommand({std::string(cmd::kViewToggleTimelineModes), "Toggle Timeline Modes / Switches", "View", "F4",
+                             nullptr, [this]() {
+                               timelineState_.showModesColumn = !timelineState_.showModesColumn;
+                               statusBanner_ = timelineState_.showModesColumn ? "Timeline: Blend Modes" : "Timeline: Layer Switches";
+                             }});
+}
+
+void EditorApp::applyEditResult(const iota::editor_core::EditResult& res) {
+  if (res.selectionChanged) {
+    syncSelectionFromHierarchy();
+  }
+  if (!res.statusMessage.empty()) {
+    statusBanner_ = res.statusMessage;
+  }
+  if (res.mutated) {
+    pushUndoState(res.undoLabel.empty() ? "Edit" : res.undoLabel);
+  }
+}
+
 void EditorApp::handleShortcuts() {
 #ifdef IOTA_ENABLE_VIDEO_EXPORT
   if (exportSession_.isActive()) return;
@@ -671,44 +829,32 @@ void EditorApp::handleShortcuts() {
       ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
     return;
   }
+  namespace cmd = iota::editor_core::cmd;
 
   if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S)) {
-    saveProjectAsDialog("iota");
+    commands_.execute(cmd::kFileSaveAs);
   } else if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S)) {
-    saveCurrentProject();
+    commands_.execute(cmd::kFileSave);
   } else if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_O)) {
-    actionOpenPreset();
+    commands_.execute(cmd::kFileOpen);
   } else if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_N)) {
-    openProjectManagerModal_ = true;
+    commands_.execute(cmd::kFileNew);
   } else if (io.KeyCtrl && (ImGui::IsKeyPressed(ImGuiKey_Y) || (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)))) {
-    actionRedo();
+    commands_.execute(cmd::kEditRedo);
   } else if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z)) {
-    actionUndo();
+    commands_.execute(cmd::kEditUndo);
   } else if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_C)) {
-    actionPrecomposeSelection();
+    commands_.execute(cmd::kEditPrecompose);
   } else if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_D)) {
-    actionSplitSelectedLayers();
+    commands_.execute(cmd::kEditSplitLayer);
   } else if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_C)) {
-    if (timelineState_.windowFocused && !timelineState_.selectedKeys.empty()) {
-      actionCopyTimelineKeyframes();
-    } else {
-      actionCopySelection();
-    }
+    commands_.execute(cmd::kEditCopy);
   } else if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_X)) {
-    if (timelineState_.windowFocused && !timelineState_.selectedKeys.empty()) {
-      actionCopyTimelineKeyframes();
-      actionDeleteTimelineKeyframes();
-    } else {
-      actionCutSelection();
-    }
+    commands_.execute(cmd::kEditCut);
   } else if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_V)) {
-    if (timelineState_.windowFocused && !timelineState_.keyframeClipboard.items.empty()) {
-      actionPasteTimelineKeyframes();
-    } else {
-      actionPasteClipboard();
-    }
+    commands_.execute(cmd::kEditPaste);
   } else if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D)) {
-    actionDuplicateSelection();
+    commands_.execute(cmd::kEditDuplicate);
   } else if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_A) &&
              (timelineState_.windowFocused || hierarchyState_.windowFocused)) {
     if (timelineState_.windowFocused &&
@@ -734,26 +880,19 @@ void EditorApp::handleShortcuts() {
       syncSelectionFromHierarchy();
     }
   } else if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_UpArrow)) {
-    actionNudgeSelection(+1, true);
+    commands_.execute(cmd::kEditMoveTop);
   } else if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
-    actionNudgeSelection(-1, true);
+    commands_.execute(cmd::kEditMoveBottom);
   } else if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_UpArrow)) {
-    actionNudgeSelection(+1, false);
+    commands_.execute(cmd::kEditNudgeUp);
   } else if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
-    actionNudgeSelection(-1, false);
+    commands_.execute(cmd::kEditNudgeDown);
   } else if (ImGui::IsKeyPressed(ImGuiKey_Delete) ||
              (timelineState_.windowFocused && !timelineState_.selectedKeys.empty() &&
               ImGui::IsKeyPressed(ImGuiKey_Backspace))) {
-    if (timelineState_.windowFocused && !timelineState_.selectedKeys.empty()) {
-      actionDeleteTimelineKeyframes();
-    } else {
-      actionDeleteSelection();
-    }
+    commands_.execute(cmd::kEditDelete);
   } else if (ImGui::IsKeyPressed(ImGuiKey_F1)) {
-    showDocsPanel_ = !showDocsPanel_;
-    if (showDocsPanel_) {
-      docsPanelState_.focusRequested = true;
-    }
+    commands_.execute(cmd::kViewToggleDocs);
   } else if (ImGui::IsKeyPressed(ImGuiKey_F2)) {
     if (timelineState_.windowFocused &&
         timelineState_.activeCompIdx == selectedCompIdx_ &&
@@ -772,35 +911,32 @@ void EditorApp::handleShortcuts() {
       hierarchyState_.beginRenameCurrent(project_);
     }
   } else if (ImGui::IsKeyPressed(ImGuiKey_F3)) {
-    perfOverlay_.cycleMode();
+    commands_.execute(cmd::kViewCyclePerfOverlay);
   } else if (ImGui::IsKeyPressed(ImGuiKey_F4)) {
-    timelineState_.showModesColumn = !timelineState_.showModesColumn;
-    statusBanner_ = timelineState_.showModesColumn ? "Timeline: Blend Modes" : "Timeline: Layer Switches";
+    commands_.execute(cmd::kViewToggleTimelineModes);
   } else if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_K)) {
     if (!timelineState_.selectedKeys.empty()) {
       timelineState_.graphEditor.openVelocityModal = true;
     }
   } else if (ImGui::IsKeyPressed(ImGuiKey_F9)) {
     if (io.KeyCtrl && io.KeyShift) {
-      actionApplyEasyEase(iota::model::KeyframeEasing::EaseOut);
+      commands_.execute(cmd::kTimelineEasyEaseOut);
     } else if (io.KeyShift) {
-      actionApplyEasyEase(iota::model::KeyframeEasing::EaseIn);
+      commands_.execute(cmd::kTimelineEasyEaseIn);
     } else if (!io.KeyCtrl && !io.KeyAlt) {
-      actionApplyEasyEase(iota::model::KeyframeEasing::EaseInOut);
+      commands_.execute(cmd::kTimelineEasyEase);
     }
   } else if (ImGui::IsKeyPressed(ImGuiKey_Space)) {
-    if (audio_.isPlaying()) audio_.pause();
-    else audio_.play();
+    commands_.execute(cmd::kTimelineTogglePlay);
   } else if (!io.KeyCtrl && !io.KeySuper) {
-    const int step = io.KeyShift ? 10 : 1;
     if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) || ImGui::IsKeyPressed(ImGuiKey_PageUp)) {
-      actionStepFrames(-step);
+      commands_.execute(io.KeyShift ? cmd::kTimelineStepPrev10Frames : cmd::kTimelineStepPrevFrame);
     } else if (ImGui::IsKeyPressed(ImGuiKey_RightArrow) || ImGui::IsKeyPressed(ImGuiKey_PageDown)) {
-      actionStepFrames(+step);
+      commands_.execute(io.KeyShift ? cmd::kTimelineStepNext10Frames : cmd::kTimelineStepNextFrame);
     } else if (!io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_J)) {
-      actionJumpToAdjacentKeyframe(false);
+      commands_.execute(cmd::kTimelineJumpPrevKey);
     } else if (!io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_K)) {
-      actionJumpToAdjacentKeyframe(true);
+      commands_.execute(cmd::kTimelineJumpNextKey);
     } else if (!io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_P)) {
       actionRevealLayerProperty("position", io.KeyShift);
     } else if (!io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_S)) {
@@ -812,33 +948,15 @@ void EditorApp::handleShortcuts() {
     } else if (!io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_U)) {
       actionToggleRevealAnimated();
     } else if (!io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_B)) {
-      const double nowSec = std::max(0.0, audio_.currentTimeSeconds());
-      const double dur = std::max(10.0, audio_.durationSeconds());
-      const double curEnd = (project_.metadata.workAreaEndSec >= 0.0) ? project_.metadata.workAreaEndSec : dur;
-      project_.metadata.workAreaStartSec = std::clamp(nowSec, 0.0, std::max(0.0, curEnd - 0.1));
-      if (project_.metadata.workAreaEndSec < 0.0) project_.metadata.workAreaEndSec = dur;
-      pushUndoState("Set Work Area Start");
-      statusBanner_ = "Work Area Start set";
+      commands_.execute(cmd::kTimelineSetWorkAreaStart);
     } else if (!io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_N)) {
-      const double nowSec = std::max(0.1, audio_.currentTimeSeconds());
-      const double curStart = (project_.metadata.workAreaStartSec >= 0.0) ? project_.metadata.workAreaStartSec : 0.0;
-      if (project_.metadata.workAreaStartSec < 0.0) project_.metadata.workAreaStartSec = 0.0;
-      project_.metadata.workAreaEndSec = std::max(curStart + 0.1, nowSec);
-      pushUndoState("Set Work Area End");
-      statusBanner_ = "Work Area End set";
+      commands_.execute(cmd::kTimelineSetWorkAreaEnd);
     } else if (!io.KeyAlt && (ImGui::IsKeyPressed(ImGuiKey_M) || ImGui::IsKeyPressed(ImGuiKey_KeypadMultiply))) {
-      iota::model::TimelineMarker mk;
-      mk.timeSec = std::max(0.0, audio_.currentTimeSeconds());
-      mk.label = "Marker " + std::to_string(project_.metadata.markers.size() + 1);
-      project_.metadata.markers.push_back(std::move(mk));
-      std::sort(project_.metadata.markers.begin(), project_.metadata.markers.end(),
-                [](const auto& a, const auto& b) { return a.timeSec < b.timeSec; });
-      pushUndoState("Add Timeline Marker");
-      statusBanner_ = "Added Timeline Marker";
+      commands_.execute(cmd::kTimelineAddMarker);
     } else if (ImGui::IsKeyPressed(ImGuiKey_LeftBracket)) {
-      actionTrimOrAlignLayer(false, !io.KeyAlt);
+      commands_.execute(io.KeyAlt ? cmd::kTimelineTrimIn : cmd::kTimelineAlignIn);
     } else if (ImGui::IsKeyPressed(ImGuiKey_RightBracket)) {
-      actionTrimOrAlignLayer(true, !io.KeyAlt);
+      commands_.execute(io.KeyAlt ? cmd::kTimelineTrimOut : cmd::kTimelineAlignOut);
     }
   }
 }
@@ -863,21 +981,9 @@ void EditorApp::clampSelectionToProject() {
 }
 
 bool EditorApp::hasHierarchyClipboard(bool forceRefresh) const {
-  if (hierarchyClipboard_.kind != iota::model::HierarchyClipboard::Kind::Empty) {
-    return true;
-  }
-  if (!imguiInitialized_) {
-    return false;
-  }
-  const double now = ImGui::GetTime();
-  if (forceRefresh || (now - lastClipboardProbeTime_) >= 0.75 || now < lastClipboardProbeTime_) {
-    lastClipboardProbeTime_ = now;
-    cachedSystemClipboardValid_ = false;
-    if (const char* txt = ImGui::GetClipboardText(); txt != nullptr && *txt != '\0') {
-      cachedSystemClipboardValid_ = iota::preset_io::parseHierarchyClipboardFromJson(txt).has_value();
-    }
-  }
-  return cachedSystemClipboardValid_;
+  ImGuiSystemClipboard sys(imguiInitialized_);
+  const double now = imguiInitialized_ ? ImGui::GetTime() : 0.0;
+  return clipboard_.hasHierarchyClipboard(imguiInitialized_ ? &sys : nullptr, now, forceRefresh);
 }
 
 void EditorApp::clearTimelineSelection() {
@@ -914,374 +1020,88 @@ void EditorApp::actionRedo() {
 }
 
 void EditorApp::actionCopySelection() {
-  iota::model::HierarchyClipboard clip;
-  std::string banner;
-  if (!hierarchyState_.selectedElements.empty()) {
-    clip = iota::model::copyElements(project_, hierarchyState_.selectedElements);
-    if (clip.kind != iota::model::HierarchyClipboard::Kind::Empty) {
-      banner = "Copied " + std::to_string(clip.elements.size()) + " layer(s)";
-    }
-  } else if (selectedCompIdx_ >= 0 && selectedCompIdx_ < static_cast<int>(project_.compositions.size())) {
-    clip = iota::model::copyComposition(project_, selectedCompIdx_);
-    if (clip.kind != iota::model::HierarchyClipboard::Kind::Empty) {
-      banner = "Copied Composition " + std::to_string(selectedCompIdx_);
-    }
-  }
-  if (clip.kind == iota::model::HierarchyClipboard::Kind::Empty) return;
-
-  hierarchyClipboard_ = std::move(clip);
-  lastClipboardProbeTime_ = -10.0;
-  if (imguiInitialized_) {
-    const std::string jsonTxt = iota::preset_io::serializeHierarchyClipboardToJson(hierarchyClipboard_);
-    if (!jsonTxt.empty()) ImGui::SetClipboardText(jsonTxt.c_str());
-  }
-  statusBanner_ = std::move(banner);
+  ImGuiSystemClipboard sys(imguiInitialized_);
+  applyEditResult(iota::editor_core::edits::copySelection(
+      project_, hierarchyState_, clipboard_, imguiInitialized_ ? &sys : nullptr));
 }
 
 void EditorApp::actionCutSelection() {
-  if (hierarchyState_.selectedElements.empty()) return;
-  std::vector<iota::model::ElementRef> unlocked;
-  for (const auto& r : hierarchyState_.selectedElements) {
-    if (r.compIdx >= 0 && r.compIdx < static_cast<int>(project_.compositions.size())) {
-      const auto& elems = project_.compositions[static_cast<size_t>(r.compIdx)].elements;
-      if (r.elemIdx >= 0 && r.elemIdx < static_cast<int>(elems.size()) &&
-          !elems[static_cast<size_t>(r.elemIdx)].props.getBool("locked", false)) {
-        unlocked.push_back(r);
-      }
-    }
-  }
-  if (unlocked.empty()) {
-    statusBanner_ = "Layer is locked (unlock in Timeline Switches to edit)";
-    return;
-  }
-  std::optional<iota::model::ElementRef> fallbackSel;
-  auto clip = iota::model::cutElements(project_, unlocked, &fallbackSel);
-  if (clip.kind != iota::model::HierarchyClipboard::Kind::Empty) {
-    const size_t nCut = clip.elements.size();
-    hierarchyClipboard_ = std::move(clip);
-    lastClipboardProbeTime_ = -10.0;
-    if (imguiInitialized_) {
-      const std::string jsonTxt = iota::preset_io::serializeHierarchyClipboardToJson(hierarchyClipboard_);
-      if (!jsonTxt.empty()) ImGui::SetClipboardText(jsonTxt.c_str());
-    }
-    if (fallbackSel.has_value()) {
-      setSingleSelection(fallbackSel->compIdx, fallbackSel->elemIdx);
-    } else {
-      clampSelectionToProject();
-    }
-    pushUndoState(nCut == 1 ? "Cut Layer" : "Cut Layers");
-    statusBanner_ = "Cut " + std::to_string(nCut) + " layer(s)";
-  }
+  ImGuiSystemClipboard sys(imguiInitialized_);
+  applyEditResult(iota::editor_core::edits::cutSelection(
+      project_, hierarchyState_, clipboard_, imguiInitialized_ ? &sys : nullptr));
 }
 
 void EditorApp::actionPasteClipboard() {
-  iota::model::HierarchyClipboard effective = hierarchyClipboard_;
-  if (imguiInitialized_) {
-    if (const char* txt = ImGui::GetClipboardText(); txt != nullptr && *txt != '\0') {
-      if (auto parsed = iota::preset_io::parseHierarchyClipboardFromJson(txt)) {
-        effective = std::move(*parsed);
-      }
-    }
-  }
-  if (effective.kind == iota::model::HierarchyClipboard::Kind::Empty || project_.compositions.empty()) {
-    return;
-  }
-
-  const int dstComp = std::clamp(selectedCompIdx_, 0, static_cast<int>(project_.compositions.size()) - 1);
-  int insertAt = -1;
-  if (effective.kind == iota::model::HierarchyClipboard::Kind::Elements && selectedElemIdx_ >= 0) {
-    insertAt = selectedElemIdx_ + 1;
-  }
-  const auto pasted = iota::model::pasteClipboard(project_, effective, dstComp, insertAt, false);
-  if (!pasted.empty()) {
-    if (effective.kind == iota::model::HierarchyClipboard::Kind::Composition) {
-      setSingleSelection(pasted.front().compIdx, -1);
-      pushUndoState("Paste Composition");
-      statusBanner_ = "Pasted Composition " + std::to_string(pasted.front().compIdx);
-    } else {
-      hierarchyState_.setSelection(pasted, dstComp);
-      syncSelectionFromHierarchy();
-      pushUndoState(pasted.size() == 1 ? "Paste Layer" : "Paste Layers");
-      statusBanner_ = "Pasted " + std::to_string(pasted.size()) + " layer(s)";
-    }
-  }
+  ImGuiSystemClipboard sys(imguiInitialized_);
+  applyEditResult(iota::editor_core::edits::pasteHierarchyClipboard(
+      project_, hierarchyState_, clipboard_, imguiInitialized_ ? &sys : nullptr));
 }
 
 void EditorApp::actionDuplicateSelection() {
-  if (!hierarchyState_.selectedElements.empty()) {
-    const auto dups = iota::model::duplicateElements(project_, hierarchyState_.selectedElements);
-    if (!dups.empty()) {
-      hierarchyState_.setSelection(dups, selectedCompIdx_);
-      syncSelectionFromHierarchy();
-      pushUndoState(dups.size() == 1 ? "Duplicate Layer" : "Duplicate Layers");
-      statusBanner_ = "Duplicated " + std::to_string(dups.size()) + " layer(s)";
-    }
-  } else if (selectedCompIdx_ >= 0 && selectedCompIdx_ < static_cast<int>(project_.compositions.size())) {
-    const int newCompIdx = iota::model::duplicateComposition(project_, selectedCompIdx_);
-    if (newCompIdx >= 0) {
-      setSingleSelection(newCompIdx, -1);
-      pushUndoState("Duplicate Composition");
-      statusBanner_ = "Duplicated Composition [" + std::to_string(newCompIdx) + "]";
-    }
-  }
+  applyEditResult(iota::editor_core::edits::duplicateSelection(project_, hierarchyState_));
 }
 
 void EditorApp::actionDeleteSelection() {
-  if (!hierarchyState_.selectedElements.empty()) {
-    std::vector<iota::model::ElementRef> unlocked;
-    for (const auto& r : hierarchyState_.selectedElements) {
-      if (r.compIdx >= 0 && r.compIdx < static_cast<int>(project_.compositions.size())) {
-        const auto& elems = project_.compositions[static_cast<size_t>(r.compIdx)].elements;
-        if (r.elemIdx >= 0 && r.elemIdx < static_cast<int>(elems.size()) &&
-            !elems[static_cast<size_t>(r.elemIdx)].props.getBool("locked", false)) {
-          unlocked.push_back(r);
-        }
-      }
-    }
-    if (unlocked.empty()) {
-      statusBanner_ = "Layer is locked (unlock in Timeline Switches to edit)";
-      return;
-    }
-    const size_t nDel = unlocked.size();
-    if (const auto fallback = iota::model::deleteElements(project_, unlocked)) {
-      setSingleSelection(fallback->compIdx, fallback->elemIdx);
-      pushUndoState(nDel == 1 ? "Delete Layer" : "Delete Layers");
-      statusBanner_ = "Deleted " + std::to_string(nDel) + " layer(s)";
-    }
-  } else if (selectedCompIdx_ > 0 && selectedCompIdx_ < static_cast<int>(project_.compositions.size())) {
-    const int deletedIdx = selectedCompIdx_;
-    if (iota::model::deleteComposition(project_, deletedIdx)) {
-      setSingleSelection(std::max(0, deletedIdx - 1), -1);
-      pushUndoState("Delete Composition");
-      statusBanner_ = "Deleted Composition " + std::to_string(deletedIdx);
-    }
-  }
+  applyEditResult(iota::editor_core::edits::deleteSelection(project_, hierarchyState_));
 }
 
 void EditorApp::actionPrecomposeSelection() {
-  int srcComp = -1;
-  if (!hierarchyState_.allSelectedInSameComp(&srcComp) || hierarchyState_.selectedElements.empty()) {
-    return;
-  }
-  std::vector<int> indices;
-  indices.reserve(hierarchyState_.selectedElements.size());
-  for (const auto& r : hierarchyState_.selectedElements) {
-    indices.push_back(r.elemIdx);
-  }
-  const auto res = iota::model::precomposeElements(project_, srcComp, indices);
-  if (res.newCompIdx >= 0 && res.hostLayerRef.elemIdx >= 0) {
-    setSingleSelection(res.hostLayerRef.compIdx, res.hostLayerRef.elemIdx);
-    pushUndoState("Pre-Compose Layers");
-    statusBanner_ = "Pre-composed into Composition " + std::to_string(res.newCompIdx);
-  }
+  applyEditResult(iota::editor_core::edits::precomposeSelection(project_, hierarchyState_));
 }
 
 void EditorApp::actionNudgeSelection(int delta, bool toBoundary) {
-  if (hierarchyState_.selectedElements.empty()) return;
-  const auto moved = toBoundary
-                         ? iota::model::moveElementsToBoundary(project_, hierarchyState_.selectedElements, delta < 0)
-                         : iota::model::nudgeElements(project_, hierarchyState_.selectedElements, delta);
-  if (!moved.empty() && moved != hierarchyState_.selectedElements) {
-    hierarchyState_.setSelection(moved, selectedCompIdx_);
-    syncSelectionFromHierarchy();
-    pushUndoState(toBoundary ? (delta > 0 ? "Move Layer to Top" : "Move Layer to Bottom")
-                             : (delta > 0 ? "Move Layer Up" : "Move Layer Down"));
-  }
+  applyEditResult(iota::editor_core::edits::nudgeSelection(project_, hierarchyState_, delta, toBoundary));
 }
 
 void EditorApp::actionSplitSelectedLayers() {
-  if (project_.compositions.empty()) return;
-  const int ci = std::clamp(timelineState_.activeCompIdx, 0,
-                            static_cast<int>(project_.compositions.size()) - 1);
-  const double compStartSec = std::max(
-      0.0, static_cast<double>(project_.compositions[static_cast<size_t>(ci)].props.getFloat("startOffsetSec", 0.0f)));
-  const double compLocalPosSec = std::max(0.0, audio_.currentTimeSeconds() - compStartSec);
-
-  std::vector<iota::model::ElementRef> rawSources = hierarchyState_.selectedElements;
-  if (rawSources.empty() && selectedElemIdx_ >= 0) {
-    rawSources.push_back({selectedCompIdx_, selectedElemIdx_});
-  }
-  std::vector<iota::model::ElementRef> sources;
-  for (const auto& r : rawSources) {
-    if (r.compIdx >= 0 && r.compIdx < static_cast<int>(project_.compositions.size())) {
-      const auto& elems = project_.compositions[static_cast<size_t>(r.compIdx)].elements;
-      if (r.elemIdx >= 0 && r.elemIdx < static_cast<int>(elems.size()) &&
-          !elems[static_cast<size_t>(r.elemIdx)].props.getBool("locked", false)) {
-        sources.push_back(r);
-      }
-    }
-  }
-  if (sources.empty() && !rawSources.empty()) {
-    statusBanner_ = "Layer is locked (unlock in Timeline Switches to edit)";
-    return;
-  }
-  const auto created = iota::model::splitElementsAtTime(project_, sources, compLocalPosSec);
-  if (!created.empty()) {
-    hierarchyState_.setSelection(created, created.front().compIdx);
-    syncSelectionFromHierarchy();
-    pushUndoState(created.size() == 1 ? "Split Layer" : "Split Layers");
-    statusBanner_ = "Split " + std::to_string(created.size()) + " layer(s)";
-  } else {
-    statusBanner_ = "Move playhead inside a trimmable layer to split";
-  }
+  applyEditResult(iota::editor_core::edits::splitSelectedLayers(
+      project_, hierarchyState_, timelineState_.activeCompIdx, audio_.currentTimeSeconds()));
 }
 
 void EditorApp::actionCopyTimelineKeyframes() {
-  if (timelineState_.selectedKeys.empty()) return;
-  double minT = 1e12;
-  std::vector<TimelinePanelState::CopiedKeyframeItem> items;
-  for (const auto& s : timelineState_.selectedKeys) {
-    if (s.trackIdx < 0 || s.trackIdx >= static_cast<int>(project_.desktopTracks.size())) continue;
-    const auto& tr = project_.desktopTracks[static_cast<size_t>(s.trackIdx)];
-    if (s.keyIdx < 0 || s.keyIdx >= static_cast<int>(tr.keyframes.size())) continue;
-    const auto& kf = tr.keyframes[static_cast<size_t>(s.keyIdx)];
-    minT = std::min(minT, kf.timeSec);
-    items.push_back({tr.propertyPath, tr.valueType, kf.timeSec, kf});
-  }
-  if (items.empty()) return;
-  for (auto& item : items) {
-    item.relTimeSec = std::max(0.0, item.relTimeSec - minT);
-  }
-  std::sort(items.begin(), items.end(), [](const auto& a, const auto& b) {
-    return a.relTimeSec < b.relTimeSec;
-  });
-  timelineState_.keyframeClipboard.items = std::move(items);
-  statusBanner_ = "Copied " + std::to_string(timelineState_.keyframeClipboard.items.size()) + " keyframe(s)";
+  applyEditResult(iota::editor_core::edits::copyKeyframes(project_, timelineState_, clipboard_));
 }
 
 void EditorApp::actionPasteTimelineKeyframes() {
-  if (timelineState_.keyframeClipboard.items.empty() || project_.compositions.empty()) return;
-  const int dstCompIdx = std::clamp(timelineState_.activeCompIdx, 0,
-                                    static_cast<int>(project_.compositions.size()) - 1);
-  const auto& comp = project_.compositions[static_cast<size_t>(dstCompIdx)];
-  const int dstElemIdx = (selectedCompIdx_ == dstCompIdx && selectedElemIdx_ >= 0 &&
-                          selectedElemIdx_ < static_cast<int>(comp.elements.size()))
-                             ? selectedElemIdx_
-                             : -1;
-  const double compStartSec = std::max(
-      0.0, static_cast<double>(comp.props.getFloat("startOffsetSec", 0.0f)));
-  const double playLocal = std::max(0.0, audio_.currentTimeSeconds() - compStartSec);
-  const double tol = iota::model::keyframeTimeToleranceForFps(static_cast<double>(currentTargetFps()));
-
-  struct PastedRef {
-    std::string propPath;
-    double timeSec = 0.0;
-  };
-  std::vector<PastedRef> pastedRefs;
-  pastedRefs.reserve(timelineState_.keyframeClipboard.items.size());
-
-  for (const auto& item : timelineState_.keyframeClipboard.items) {
-    iota::model::Keyframe kf = item.keyframe;
-    kf.timeSec = std::max(0.0, playLocal + item.relTimeSec);
-    if (auto* existingTr = iota::model::findKeyframeTrackMut(
-            project_.desktopTracks, dstCompIdx, dstElemIdx, item.propertyPath)) {
-      const int hit = iota::model::findKeyframeIndexAtTime(*existingTr, kf.timeSec, tol);
-      if (hit >= 0) {
-        kf.timeSec = existingTr->keyframes[static_cast<size_t>(hit)].timeSec;
-        existingTr->keyframes[static_cast<size_t>(hit)] = kf;
-      } else {
-        iota::model::upsertKeyframe(
-            project_.desktopTracks, dstCompIdx, dstElemIdx, item.propertyPath, item.valueType, kf);
-      }
-    } else {
-      iota::model::upsertKeyframe(
-          project_.desktopTracks, dstCompIdx, dstElemIdx, item.propertyPath, item.valueType, kf);
-    }
-    pastedRefs.push_back({item.propertyPath, kf.timeSec});
+  int dstComp = -1;
+  int dstElem = -1;
+  const auto res = iota::editor_core::edits::pasteKeyframes(
+      project_,
+      hierarchyState_,
+      timelineState_,
+      clipboard_,
+      timelineState_.activeCompIdx,
+      audio_.currentTimeSeconds(),
+      currentTargetFps(),
+      &dstComp,
+      &dstElem);
+  if (res.mutated && dstComp >= 0) {
+    timelineState_.layerReveal[makeTimelineOwnerKey(dstComp, dstElem)].expanded = true;
   }
-
-  auto& rev = timelineState_.layerReveal[makeTimelineOwnerKey(dstCompIdx, dstElemIdx)];
-  rev.expanded = true;
-
-  timelineState_.selectedKeys.clear();
-  for (const auto& pr : pastedRefs) {
-    if (const auto* tr = iota::model::findKeyframeTrack(
-            project_.desktopTracks, dstCompIdx, dstElemIdx, pr.propPath)) {
-      const int ti = static_cast<int>(tr - project_.desktopTracks.data());
-      const int ki = iota::model::findKeyframeIndexAtTime(*tr, pr.timeSec, 1e-4);
-      if (ki >= 0 && !timelineState_.isKeySelected(ti, ki)) {
-        timelineState_.selectedKeys.push_back({ti, ki});
-      }
-    }
-  }
-  timelineState_.syncPrimaryKeyFromSelection();
-  pushUndoState("Paste Keyframes");
-  statusBanner_ = "Pasted " + std::to_string(pastedRefs.size()) + " keyframe(s)";
+  applyEditResult(res);
 }
 
 void EditorApp::actionDeleteTimelineKeyframes() {
-  if (timelineState_.selectedKeys.empty()) return;
-  std::map<int, std::vector<int>> byTrackDesc;
-  for (const auto& s : timelineState_.selectedKeys) {
-    if (s.trackIdx >= 0 && s.trackIdx < static_cast<int>(project_.desktopTracks.size())) {
-      byTrackDesc[s.trackIdx].push_back(s.keyIdx);
-    }
-  }
-  size_t deletedCount = 0;
-  for (auto& [ti, kis] : byTrackDesc) {
-    auto& kfs = project_.desktopTracks[static_cast<size_t>(ti)].keyframes;
-    std::sort(kis.rbegin(), kis.rend());
-    kis.erase(std::unique(kis.begin(), kis.end()), kis.end());
-    for (int ki : kis) {
-      if (ki >= 0 && ki < static_cast<int>(kfs.size())) {
-        kfs.erase(kfs.begin() + ki);
-        ++deletedCount;
-      }
-    }
-  }
-  project_.desktopTracks.erase(
-      std::remove_if(project_.desktopTracks.begin(), project_.desktopTracks.end(),
-                     [](const iota::model::KeyframeTrack& tr) { return tr.keyframes.empty(); }),
-      project_.desktopTracks.end());
-  timelineState_.clearKeySelection();
-  if (deletedCount > 0) {
-    pushUndoState(deletedCount == 1 ? "Delete Keyframe" : "Delete Keyframes");
-    statusBanner_ = "Deleted " + std::to_string(deletedCount) + " keyframe(s)";
-  }
+  applyEditResult(iota::editor_core::edits::deleteKeyframes(project_, timelineState_));
 }
 
 void EditorApp::actionApplyEasyEase(iota::model::KeyframeEasing easing) {
-  if (timelineState_.selectedKeys.empty()) return;
-  bool changed = false;
-  for (const auto& s : timelineState_.selectedKeys) {
-    if (s.trackIdx < 0 || s.trackIdx >= static_cast<int>(project_.desktopTracks.size())) continue;
-    auto& tr = project_.desktopTracks[static_cast<size_t>(s.trackIdx)];
-    if (s.keyIdx < 0 || s.keyIdx >= static_cast<int>(tr.keyframes.size())) continue;
-    iota::model::applyKeyframeEasingPreset(tr, s.keyIdx, easing);
-    changed = true;
+  const auto res = iota::editor_core::edits::applyEasyEase(project_, timelineState_, easing);
+  if (res.mutated && timelineState_.graphEditor.autoFitY) {
+    timelineState_.graphEditor.fitYRequested = true;
   }
-  if (changed) {
-    if (timelineState_.graphEditor.autoFitY) {
-      timelineState_.graphEditor.fitYRequested = true;
-    }
-    pushUndoState("Set Easy Ease");
-    statusBanner_ = std::string("Keyframe Easing: ") + std::string(iota::model::keyframeEasingToString(easing));
-  }
+  applyEditResult(res);
 }
 
 void EditorApp::actionJumpToAdjacentKeyframe(bool next) {
-  if (project_.compositions.empty()) return;
-  const int ci = std::clamp(timelineState_.activeCompIdx, 0,
-                            static_cast<int>(project_.compositions.size()) - 1);
-  const auto& comp = project_.compositions[static_cast<size_t>(ci)];
-  const double compStartSec = std::max(
-      0.0, static_cast<double>(comp.props.getFloat("startOffsetSec", 0.0f)));
-  const double playLocal = std::max(0.0, audio_.currentTimeSeconds() - compStartSec);
-  const double eps = iota::model::keyframeTimeToleranceForFps(static_cast<double>(currentTargetFps())) * 0.5;
-
-  int filterElem = (selectedCompIdx_ == ci && selectedElemIdx_ >= 0) ? selectedElemIdx_ : -2;
-  auto found = next
-                   ? iota::model::findNextKeyframeTime(project_.desktopTracks, ci, filterElem, {}, playLocal, eps)
-                   : iota::model::findPrevKeyframeTime(project_.desktopTracks, ci, filterElem, {}, playLocal, eps);
-  if (!found.has_value() && filterElem != -2) {
-    found = next
-                ? iota::model::findNextKeyframeTime(project_.desktopTracks, ci, -2, {}, playLocal, eps)
-                : iota::model::findPrevKeyframeTime(project_.desktopTracks, ci, -2, {}, playLocal, eps);
-  }
-  if (found.has_value()) {
-    const double gTarget = std::max(0.0, *found + compStartSec);
-    audio_.seekSeconds(gTarget);
-    transport_.resetPlayAccum(gTarget);
+  if (const auto target = iota::editor_core::edits::findAdjacentKeyframeGlobalTime(
+          project_,
+          hierarchyState_,
+          timelineState_.activeCompIdx,
+          audio_.currentTimeSeconds(),
+          currentTargetFps(),
+          next)) {
+    transport_.seekSeconds(audio_, *target);
     renderer_.resetSimulation();
   }
 }
@@ -1362,70 +1182,13 @@ void EditorApp::actionToggleRevealAnimated() {
 }
 
 void EditorApp::actionTrimOrAlignLayer(bool isOut, bool alignInsteadOfTrim) {
-  if (project_.compositions.empty()) return;
-  const int ci = std::clamp(timelineState_.activeCompIdx, 0,
-                            static_cast<int>(project_.compositions.size()) - 1);
-  auto& comp = project_.compositions[static_cast<size_t>(ci)];
-  const int nElems = static_cast<int>(comp.elements.size());
-  const double compStartSec = std::max(0.0, static_cast<double>(comp.props.getFloat("startOffsetSec", 0.0f)));
-  const double playLocal = std::max(0.0, audio_.currentTimeSeconds() - compStartSec);
-  const float playF = static_cast<float>(playLocal);
-
-  std::vector<int> targets;
-  for (const auto& r : hierarchyState_.selectedElements) {
-    if (r.compIdx == ci && r.elemIdx >= 0 && r.elemIdx < nElems) targets.push_back(r.elemIdx);
-  }
-  if (targets.empty() && selectedCompIdx_ == ci && selectedElemIdx_ >= 0 && selectedElemIdx_ < nElems) {
-    targets.push_back(selectedElemIdx_);
-  }
-
-  bool changed = false;
-  bool sawLocked = false;
-  for (int ei : targets) {
-    auto& el = comp.elements[static_cast<size_t>(ei)];
-    if (el.props.getBool("locked", false)) {
-      sawLocked = true;
-      continue;
-    }
-    if (!iota::model::elementSupportsTimelineTrim(el.type)) continue;
-    const float curIn = std::max(0.0f, el.props.getFloat("inPointSec", 0.0f));
-    const float curOut = el.props.getFloat("outPointSec", -1.0f);
-    if (!alignInsteadOfTrim) {
-      if (!isOut) {
-        const float newIn = (curOut >= 0.0f) ? std::min(playF, std::max(0.0f, curOut - 0.05f)) : playF;
-        el.props.setFloat("inPointSec", newIn, 0.0f, 3600.0f, "9_timeline");
-        changed = true;
-      } else {
-        const float newOut = std::max(curIn + 0.05f, playF);
-        el.props.setFloat("outPointSec", newOut, -1.0f, 3600.0f, "9_timeline");
-        changed = true;
-      }
-    } else {
-      if (!isOut) {
-        const double shift = playLocal - static_cast<double>(curIn);
-        el.props.setFloat("inPointSec", playF, 0.0f, 3600.0f, "9_timeline");
-        if (curOut >= 0.0f) {
-          el.props.setFloat("outPointSec", std::max(playF + 0.05f, curOut + static_cast<float>(shift)),
-                            -1.0f, 3600.0f, "9_timeline");
-        }
-        iota::model::shiftLayerKeyframes(project_.desktopTracks, ci, ei, shift);
-        changed = true;
-      } else if (curOut >= 0.0f) {
-        const double shift = playLocal - static_cast<double>(curOut);
-        const float nextIn = std::max(0.0f, curIn + static_cast<float>(shift));
-        el.props.setFloat("inPointSec", nextIn, 0.0f, 3600.0f, "9_timeline");
-        el.props.setFloat("outPointSec", std::max(nextIn + 0.05f, playF), -1.0f, 3600.0f, "9_timeline");
-        iota::model::shiftLayerKeyframes(project_.desktopTracks, ci, ei, shift);
-        changed = true;
-      }
-    }
-  }
-  if (changed) {
-    pushUndoState(alignInsteadOfTrim ? (isOut ? "Align Layer Out-Point" : "Align Layer In-Point")
-                                     : (isOut ? "Trim Layer Out-Point" : "Trim Layer In-Point"));
-  } else if (sawLocked) {
-    statusBanner_ = "Layer is locked (unlock in Timeline Switches to edit)";
-  }
+  applyEditResult(iota::editor_core::edits::trimOrAlignSelectedLayers(
+      project_,
+      hierarchyState_,
+      timelineState_.activeCompIdx,
+      audio_.currentTimeSeconds(),
+      isOut,
+      alignInsteadOfTrim));
 }
 
 void EditorApp::pushUndoState(std::string label) {

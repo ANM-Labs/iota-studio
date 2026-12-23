@@ -157,7 +157,7 @@ void EditorApp::drawMenuBar() {
     const bool hasCompSel =
         (selectedCompIdx_ >= 0 && selectedCompIdx_ < static_cast<int>(project_.compositions.size()));
     const bool tlKeyCtx = timelineState_.windowFocused && !timelineState_.selectedKeys.empty();
-    const bool tlPasteCtx = timelineState_.windowFocused && !timelineState_.keyframeClipboard.items.empty();
+    const bool tlPasteCtx = timelineState_.windowFocused && clipboard_.hasKeyframes();
     const bool canDeleteSel = tlKeyCtx || hasElemSel || selectedCompIdx_ > 0;
     const bool canPrecomp = hierarchyState_.allSelectedInSameComp();
     if (ImGui::MenuItem("Cut\tCtrl+X", nullptr, false, tlKeyCtx || hasElemSel)) {
@@ -622,6 +622,7 @@ void EditorApp::drawMenuBar() {
 
 
 void EditorApp::drawAudioTimelinePanel() {
+  timelineState_.hasKeyframeClipboard = clipboard_.hasKeyframes();
   TimelineActions tlActions;
   renderTimelinePanel(project_,
                       audio_,

@@ -17,6 +17,9 @@ add_library(iota_editor_core STATIC
   src/document_store.cpp
   src/selection_model.cpp
   src/transport_controller.cpp
+  src/clipboard_service.cpp
+  src/edit_commands.cpp
+  src/command_registry.cpp
 )
 
 target_include_directories(iota_editor_core PUBLIC include)

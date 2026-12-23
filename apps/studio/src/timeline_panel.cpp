@@ -3202,7 +3202,7 @@ void renderTimelinePanel(iota::model::Project& project,
         if (ImGui::MenuItem("Copy Keyframes\tCtrl+C")) {
           actions.requestCopyKeyframes = true;
         }
-        if (ImGui::MenuItem("Paste Keyframes at Playhead\tCtrl+V", nullptr, false, !state.keyframeClipboard.items.empty())) {
+        if (ImGui::MenuItem("Paste Keyframes at Playhead\tCtrl+V", nullptr, false, state.hasKeyframeClipboard)) {
           actions.requestPasteKeyframes = true;
         }
         if (ImGui::MenuItem("Open Graph Editor")) {

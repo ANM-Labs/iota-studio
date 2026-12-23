@@ -19,6 +19,8 @@
 #include "hierarchy_panel.hpp"
 
 #include "iota/audio/audio_engine.hpp"
+#include "iota/editor_core/clipboard_service.hpp"
+#include "iota/editor_core/selection_model.hpp"
 #include "iota/engine/scene_renderer.hpp"
 #include "iota/model/keyframes.hpp"
 #include "iota/model/scene.hpp"
@@ -36,29 +38,16 @@ namespace iota::studio {
          static_cast<uint64_t>(static_cast<uint32_t>(elemIdx));
 }
 
-struct TimelinePanelState {
+struct TimelinePanelState : iota::editor_core::KeyframeSelection {
   enum class TimecodeFormat : uint8_t {
     Smpte = 0,
     Seconds = 1,
     Frames = 2,
   };
 
-  struct SelectedKeyRef {
-    int trackIdx = -1;
-    int keyIdx = -1;
-    bool operator==(const SelectedKeyRef&) const noexcept = default;
-  };
-
-  struct CopiedKeyframeItem {
-    std::string propertyPath;
-    iota::model::KeyframeValueType valueType = iota::model::KeyframeValueType::Float;
-    double relTimeSec = 0.0;
-    iota::model::Keyframe keyframe;
-  };
-
-  struct KeyframeClipboard {
-    std::vector<CopiedKeyframeItem> items;
-  };
+  using SelectedKeyRef = iota::editor_core::SelectedKeyRef;
+  using CopiedKeyframeItem = iota::editor_core::CopiedKeyframeItem;
+  using KeyframeClipboard = iota::editor_core::KeyframeClipboard;
 
   struct LayerRevealState {
     bool expanded = false;
@@ -97,10 +86,7 @@ struct TimelinePanelState {
   GraphEditorState graphEditor;
 
   std::unordered_map<uint64_t, LayerRevealState> layerReveal;
-  std::vector<SelectedKeyRef> selectedKeys;
-  int selTrackIdx = -1;
-  int selKeyIdx = -1;
-  KeyframeClipboard keyframeClipboard;
+  bool hasKeyframeClipboard = false;
 
   enum class DragKind {
     None = 0,
@@ -198,37 +184,6 @@ struct TimelinePanelState {
   double waveformCacheStartSec = -1.0;
   double waveformCacheEndSec = -1.0;
   int waveformCacheBins = 0;
-
-  [[nodiscard]] bool isKeySelected(int trackIdx, int keyIdx) const noexcept {
-    for (const auto& s : selectedKeys) {
-      if (s.trackIdx == trackIdx && s.keyIdx == keyIdx) return true;
-    }
-    return false;
-  }
-
-  void syncPrimaryKeyFromSelection() noexcept {
-    if (selectedKeys.empty()) {
-      selTrackIdx = -1;
-      selKeyIdx = -1;
-    } else {
-      selTrackIdx = selectedKeys.back().trackIdx;
-      selKeyIdx = selectedKeys.back().keyIdx;
-    }
-  }
-
-  void selectSingleKey(int trackIdx, int keyIdx) {
-    selectedKeys.clear();
-    if (trackIdx >= 0 && keyIdx >= 0) {
-      selectedKeys.push_back({trackIdx, keyIdx});
-    }
-    syncPrimaryKeyFromSelection();
-  }
-
-  void clearKeySelection() noexcept {
-    selectedKeys.clear();
-    selTrackIdx = -1;
-    selKeyIdx = -1;
-  }
 };
 
 struct TimelineActions {
