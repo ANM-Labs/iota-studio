@@ -33,6 +33,10 @@ add_executable(iota_studio_qt
   src/hierarchy_model.cpp
   src/hierarchy_panel.hpp
   src/hierarchy_panel.cpp
+  src/scrub_spin_box.hpp
+  src/scrub_spin_box.cpp
+  src/property_inspector_widget.hpp
+  src/property_inspector_widget.cpp
   src/studio_main_window.hpp
   src/studio_main_window.cpp
 )

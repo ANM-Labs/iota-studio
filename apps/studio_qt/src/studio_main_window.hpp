@@ -44,6 +44,7 @@ class QWidget;
 namespace iota::studio_qt {
 
 class HierarchyPanel;
+class PropertyInspectorWidget;
 class TimelineStripWidget;
 class ViewportGLWidget;
 class WorkspaceDockManager;
@@ -115,7 +116,7 @@ class StudioMainWindow : public QMainWindow {
   std::vector<QPointer<QWidget>> secondaryViewports_;
 
   HierarchyPanel* hierarchyPanel_ = nullptr;
-  QLabel* inspectorSummaryLabel_ = nullptr;
+  PropertyInspectorWidget* inspectorPanel_ = nullptr;
   TimelineStripWidget* timelineStrip_ = nullptr;
   QComboBox* compCombo_ = nullptr;
   QToolButton* lockPinBtn_ = nullptr;

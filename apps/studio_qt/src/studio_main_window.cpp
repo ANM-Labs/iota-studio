@@ -16,6 +16,7 @@
 #include "studio_main_window.hpp"
 
 #include "hierarchy_panel.hpp"
+#include "property_inspector_widget.hpp"
 #include "svg_icon_engine.hpp"
 #include "timeline_strip_widget.hpp"
 #include "viewport_gl_widget.hpp"
@@ -232,20 +233,22 @@ void StudioMainWindow::setupUi() {
   dockManager_->registerPanel(QStringLiteral("project"), QStringLiteral("Project"),
                               hierarchyPanel_, Qt::LeftDockWidgetArea, true);
 
-  // Right dock: Phase 1 Inspector shell & Theme/GL diagnostics
-  auto* inspPanel = new QWidget(this);
-  auto* inspLayout = new QVBoxLayout(inspPanel);
-  inspLayout->setContentsMargins(8, 8, 8, 8);
-  auto* infoBox = new QGroupBox(QStringLiteral("Phase 1 Shell Diagnostics"), inspPanel);
-  auto* infoLayout = new QVBoxLayout(infoBox);
-  inspectorSummaryLabel_ = new QLabel(infoBox);
-  inspectorSummaryLabel_->setWordWrap(true);
-  inspectorSummaryLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-  infoLayout->addWidget(inspectorSummaryLabel_);
-  inspLayout->addWidget(infoBox);
-  inspLayout->addStretch(1);
+  // Right dock: Schema-driven Property Inspector
+  inspectorPanel_ = new PropertyInspectorWidget(&document_.project(), &selection_, this);
+  connect(inspectorPanel_, &PropertyInspectorWidget::propertyModified, this,
+          [this](bool liveOnly, const QString& undoLabel, bool invalidateAssets, bool resetSim) {
+            if (invalidateAssets) renderHost_.invalidateLocalAssets();
+            if (resetSim) renderHost_.resetSimulation();
+            if (!liveOnly) {
+              document_.commitSnapshot(undoLabel.toStdString());
+              refreshCompositionViews(true);
+              refreshCommandStates();
+            } else {
+              document_.setDirty(true);
+            }
+          });
   dockManager_->registerPanel(QStringLiteral("inspector"), QStringLiteral("Inspector"),
-                              inspPanel, Qt::RightDockWidgetArea, true);
+                              inspectorPanel_, Qt::RightDockWidgetArea, true);
 
   // Bottom dock: Token-painted Timeline strip
   timelineStrip_ = new TimelineStripWidget(this);
@@ -487,6 +490,9 @@ void StudioMainWindow::applyThemeTokens(const EditorSurfaceTokens& tokens) {
   if (timelineStrip_) {
     timelineStrip_->setSurfaceTokens(tokens);
   }
+  if (inspectorPanel_) {
+    inspectorPanel_->setSurfaceTokens(tokens);
+  }
   updatePlayButtonVisual();
   if (lockPinBtn_) {
     lockPinBtn_->setIcon(makeTintedIcon(theme_, viewportTarget_.viewportCompLocked ? IconId::Lock : IconId::Unlock));
@@ -580,7 +586,7 @@ void StudioMainWindow::refreshCompositionViews(bool reloadHierarchy) {
 }
 
 void StudioMainWindow::refreshInspectorSummary() {
-  if (!inspectorSummaryLabel_) return;
+  if (!inspectorPanel_) return;
   const auto& proj = document_.project();
   const int activeIdx = viewportTarget_.resolveCompositionIndex(proj, selection_.primaryCompIdx);
   QString compName = QStringLiteral("(none)");
@@ -601,15 +607,14 @@ void StudioMainWindow::refreshInspectorSummary() {
           ? QStringLiteral("%1 (fallback from %2)").arg(theme_.activeStyleName(), theme_.nativeStyleName())
           : QStringLiteral("%1 (native: %2)").arg(theme_.activeStyleName(), theme_.nativeStyleName());
 
-  inspectorSummaryLabel_->setText(
+  inspectorPanel_->setDiagnosticsText(
       QStringLiteral(
           "<b>Composition:</b> %1 (%2 layers)%3<br>"
           "<b>Resolution:</b> %4×%5 @ %6 fps<br>"
           "<b>Color Scheme:</b> %7 (%8)<br>"
           "<b>Widget Style:</b> %9<br>"
           "<b>GPU:</b> %10<br>"
-          "<b>OpenGL:</b> %11<br><br>"
-          "<i>Full schema-driven Inspector arrives in Phase 2.</i>")
+          "<b>OpenGL:</b> %11")
           .arg(compName)
           .arg(elemCount)
           .arg(viewportTarget_.viewportCompLocked ? QStringLiteral(" [Pinned]") : QString{})
@@ -620,6 +625,7 @@ void StudioMainWindow::refreshInspectorSummary() {
           .arg(styleNote)
           .arg(renderHost_.gpuDeviceName())
           .arg(renderHost_.glVersionString()));
+  inspectorPanel_->rebuild();
 }
 
 void StudioMainWindow::refreshCommandStates() {
