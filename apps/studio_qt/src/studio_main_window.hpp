@@ -16,9 +16,11 @@
 #pragma once
 
 #include "preview_render_host.hpp"
+#include "qt_clipboard.hpp"
 #include "theme_manager.hpp"
 
 #include "iota/audio/audio_engine.hpp"
+#include "iota/editor_core/clipboard_service.hpp"
 #include "iota/editor_core/command_registry.hpp"
 #include "iota/editor_core/document_store.hpp"
 #include "iota/editor_core/selection_model.hpp"
@@ -41,6 +43,7 @@ class QWidget;
 
 namespace iota::studio_qt {
 
+class HierarchyPanel;
 class TimelineStripWidget;
 class ViewportGLWidget;
 class WorkspaceDockManager;
@@ -66,7 +69,7 @@ class StudioMainWindow : public QMainWindow {
   void applyThemeTokens(const EditorSurfaceTokens& tokens);
 
   void refreshWindowTitle();
-  void refreshCompositionViews();
+  void refreshCompositionViews(bool reloadHierarchy = true);
   void refreshInspectorSummary();
   void refreshCommandStates();
   void updatePlayButtonVisual();
@@ -80,6 +83,7 @@ class StudioMainWindow : public QMainWindow {
   void actionSaveProjectAs();
   void actionUndo();
   void actionRedo();
+  void actionEditCommand(const std::string& commandId);
   void actionResetSimulation();
   void actionTogglePlayPause();
   void actionStop();
@@ -97,6 +101,8 @@ class StudioMainWindow : public QMainWindow {
   iota::editor_core::DocumentStore document_;
   iota::editor_core::ElementSelection selection_;
   iota::editor_core::ViewportTargetState viewportTarget_;
+  iota::editor_core::ClipboardService clipboard_;
+  QtSystemClipboard sysClipboard_;
   iota::editor_core::TransportController transport_;
   iota::editor_core::CommandRegistry commands_;
   iota::audio::AudioEngine audio_;
@@ -108,7 +114,7 @@ class StudioMainWindow : public QMainWindow {
   ViewportGLWidget* viewport_ = nullptr;
   std::vector<QPointer<QWidget>> secondaryViewports_;
 
-  QTreeWidget* compTree_ = nullptr;
+  HierarchyPanel* hierarchyPanel_ = nullptr;
   QLabel* inspectorSummaryLabel_ = nullptr;
   TimelineStripWidget* timelineStrip_ = nullptr;
   QComboBox* compCombo_ = nullptr;

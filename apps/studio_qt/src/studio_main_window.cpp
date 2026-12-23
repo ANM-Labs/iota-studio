@@ -15,6 +15,7 @@
 
 #include "studio_main_window.hpp"
 
+#include "hierarchy_panel.hpp"
 #include "svg_icon_engine.hpp"
 #include "timeline_strip_widget.hpp"
 #include "viewport_gl_widget.hpp"
@@ -22,6 +23,7 @@
 
 #include "iota/audio/audio_decoder.hpp"
 #include "iota/core/utf8_path.hpp"
+#include "iota/editor_core/edit_commands.hpp"
 #include "iota/model/scene.hpp"
 #include "iota/preset_io/preset_io.hpp"
 
@@ -171,6 +173,19 @@ void StudioMainWindow::setupCommands() {
   commands_.registerCommand({std::string(kEditRedo), "Redo", "Edit", "Ctrl+Y",
                              [this]() { return document_.undoStack().canRedo(); },
                              [this]() { actionRedo(); }});
+  auto regEdit = [&](std::string_view id, const char* label, const char* shortcut) {
+    const std::string idStr(id);
+    commands_.registerCommand({idStr, label, "Edit", shortcut, nullptr,
+                               [this, idStr]() { actionEditCommand(idStr); }});
+  };
+  regEdit(kEditCut, "Cut", "Ctrl+X");
+  regEdit(kEditCopy, "Copy", "Ctrl+C");
+  regEdit(kEditPaste, "Paste", "Ctrl+V");
+  regEdit(kEditDuplicate, "Duplicate", "Ctrl+D");
+  regEdit(kEditDelete, "Delete", "Delete");
+  regEdit(kEditPrecompose, "Pre-Compose", "Ctrl+Shift+C");
+  regEdit(kEditNudgeUp, "Move Layer Up", "Ctrl+Alt+Up");
+  regEdit(kEditNudgeDown, "Move Layer Down", "Ctrl+Alt+Down");
   commands_.registerCommand({std::string(kTimelineTogglePlay), "Play / Pause", "Playback", "Space", nullptr,
                              [this]() { actionTogglePlayPause(); }});
   commands_.registerCommand({"playback.stop", "Stop", "Playback", "", nullptr,
@@ -187,31 +202,35 @@ void StudioMainWindow::setupUi() {
 
   dockManager_ = new WorkspaceDockManager(this, this);
 
-  // Left dock: Project / Compositions browser
-  auto* projectPanel = new QWidget(this);
-  auto* projLayout = new QVBoxLayout(projectPanel);
-  projLayout->setContentsMargins(6, 6, 6, 6);
-  compTree_ = new QTreeWidget(projectPanel);
-  compTree_->setHeaderLabels({QStringLiteral("Composition"), QStringLiteral("Layers")});
-  compTree_->header()->setStretchLastSection(false);
-  compTree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-  compTree_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-  compTree_->setRootIsDecorated(false);
-  connect(compTree_, &QTreeWidget::currentItemChanged, this,
-          [this](QTreeWidgetItem* current, QTreeWidgetItem* /*prev*/) {
-            if (updatingUi_ || !current) return;
-            const int compIdx = current->data(0, Qt::UserRole).toInt();
-            selection_.selectComposition(compIdx);
-            if (!viewportTarget_.viewportCompLocked &&
-                compIdx >= 0 && compIdx < static_cast<int>(document_.project().compositions.size())) {
-              viewportTarget_.viewportCompId = document_.project().compositions[static_cast<size_t>(compIdx)].id;
-            }
-            refreshInspectorSummary();
+  // Left dock: Project / Hierarchy panel
+  hierarchyPanel_ = new HierarchyPanel(&document_.project(), &selection_, &clipboard_, &sysClipboard_, this);
+  connect(hierarchyPanel_, &HierarchyPanel::selectionChanged, this, [this]() {
+    if (!viewportTarget_.viewportCompLocked &&
+        selection_.primaryCompIdx >= 0 &&
+        selection_.primaryCompIdx < static_cast<int>(document_.project().compositions.size())) {
+      viewportTarget_.viewportCompId =
+          document_.project().compositions[static_cast<size_t>(selection_.primaryCompIdx)].id;
+    }
+    refreshInspectorSummary();
+    refreshCompositionViews(false);
+  });
+  connect(hierarchyPanel_, &HierarchyPanel::documentMutated, this,
+          [this](const QString& undoLabel, bool invalidateAssets, bool resetSim) {
+            if (invalidateAssets) renderHost_.invalidateLocalAssets();
+            if (resetSim) renderHost_.resetSimulation();
+            document_.commitSnapshot(undoLabel.toStdString());
             refreshCompositionViews();
+            refreshInspectorSummary();
+            refreshCommandStates();
           });
-  projLayout->addWidget(compTree_);
+  connect(hierarchyPanel_, &HierarchyPanel::statusMessage, this, [this](const QString& msg) {
+    statusBar()->showMessage(msg, 3000);
+  });
+  connect(hierarchyPanel_, &HierarchyPanel::requestEditCommand, this, [this](const QString& cmdId) {
+    commands_.execute(cmdId.toStdString());
+  });
   dockManager_->registerPanel(QStringLiteral("project"), QStringLiteral("Project"),
-                              projectPanel, Qt::LeftDockWidgetArea, true);
+                              hierarchyPanel_, Qt::LeftDockWidgetArea, true);
 
   // Right dock: Phase 1 Inspector shell & Theme/GL diagnostics
   auto* inspPanel = new QWidget(this);
@@ -281,6 +300,22 @@ void StudioMainWindow::setupMenusAndToolbar() {
   actRedo_ = editMenu->addAction(makeTintedIcon(theme_, IconId::Redo), QStringLiteral("&Redo"));
   actRedo_->setShortcut(QKeySequence::Redo);
   connect(actRedo_, &QAction::triggered, this, [this]() { commands_.execute(kEditRedo); });
+
+  editMenu->addSeparator();
+  auto addEditAct = [&](const char* label, std::string_view cmdId, const QKeySequence& seq) {
+    auto* a = editMenu->addAction(QString::fromUtf8(label));
+    if (!seq.isEmpty()) a->setShortcut(seq);
+    connect(a, &QAction::triggered, this, [this, cmdId]() { commands_.execute(cmdId); });
+  };
+  addEditAct("Cu&t", kEditCut, QKeySequence::Cut);
+  addEditAct("&Copy", kEditCopy, QKeySequence::Copy);
+  addEditAct("&Paste", kEditPaste, QKeySequence::Paste);
+  addEditAct("&Duplicate", kEditDuplicate, QKeySequence(QStringLiteral("Ctrl+D")));
+  addEditAct("&Delete", kEditDelete, QKeySequence::Delete);
+  editMenu->addSeparator();
+  addEditAct("Pre-&Compose", kEditPrecompose, QKeySequence(QStringLiteral("Ctrl+Shift+C")));
+  addEditAct("Move Layer &Up", kEditNudgeUp, QKeySequence(QStringLiteral("Ctrl+Alt+Up")));
+  addEditAct("Move Layer Do&wn", kEditNudgeDown, QKeySequence(QStringLiteral("Ctrl+Alt+Down")));
 
   editMenu->addSeparator();
   auto* actResetSim = editMenu->addAction(makeTintedIcon(theme_, IconId::ResetSim),
@@ -515,22 +550,12 @@ void StudioMainWindow::refreshWindowTitle() {
   setWindowTitle(QStringLiteral("Iota Studio (Qt 6) — %1%2").arg(name, dirtyMark));
 }
 
-void StudioMainWindow::refreshCompositionViews() {
+void StudioMainWindow::refreshCompositionViews(bool reloadHierarchy) {
   updatingUi_ = true;
   const auto& comps = document_.project().compositions;
 
-  if (compTree_) {
-    compTree_->clear();
-    for (int i = 0; i < static_cast<int>(comps.size()); ++i) {
-      const auto& c = comps[static_cast<size_t>(i)];
-      auto* item = new QTreeWidgetItem(compTree_);
-      item->setText(0, QString::fromStdString(c.displayName));
-      item->setText(1, QString::number(c.elements.size()));
-      item->setData(0, Qt::UserRole, i);
-      if (i == selection_.primaryCompIdx) {
-        compTree_->setCurrentItem(item);
-      }
-    }
+  if (reloadHierarchy && hierarchyPanel_) {
+    hierarchyPanel_->refreshFromModel(true);
   }
 
   if (compCombo_) {
@@ -725,6 +750,43 @@ void StudioMainWindow::actionRedo() {
 void StudioMainWindow::actionResetSimulation() {
   renderHost_.resetSimulation();
   statusBar()->showMessage(QStringLiteral("Simulation reset"), 2000);
+}
+
+void StudioMainWindow::actionEditCommand(const std::string& commandId) {
+  using namespace iota::editor_core;
+  auto& proj = document_.project();
+  EditResult res;
+  if (commandId == cmd::kEditCut) {
+    res = edits::cutSelection(proj, selection_, clipboard_, &sysClipboard_);
+  } else if (commandId == cmd::kEditCopy) {
+    res = edits::copySelection(proj, selection_, clipboard_, &sysClipboard_);
+  } else if (commandId == cmd::kEditPaste) {
+    res = edits::pasteHierarchyClipboard(proj, selection_, clipboard_, &sysClipboard_);
+  } else if (commandId == cmd::kEditDuplicate) {
+    res = edits::duplicateSelection(proj, selection_);
+  } else if (commandId == cmd::kEditDelete) {
+    res = edits::deleteSelection(proj, selection_);
+  } else if (commandId == cmd::kEditPrecompose) {
+    res = edits::precomposeSelection(proj, selection_);
+  } else if (commandId == cmd::kEditNudgeUp) {
+    res = edits::nudgeSelection(proj, selection_, -1, false);
+  } else if (commandId == cmd::kEditNudgeDown) {
+    res = edits::nudgeSelection(proj, selection_, 1, false);
+  }
+
+  if (res.mutated) {
+    document_.commitSnapshot(res.undoLabel.empty() ? "Edit" : res.undoLabel);
+    renderHost_.resetSimulation();
+    refreshCompositionViews();
+    refreshInspectorSummary();
+    refreshCommandStates();
+  } else if (res.selectionChanged) {
+    refreshCompositionViews();
+    refreshInspectorSummary();
+  }
+  if (!res.statusMessage.empty()) {
+    statusBar()->showMessage(QString::fromStdString(res.statusMessage), 3000);
+  }
 }
 
 void StudioMainWindow::actionTogglePlayPause() {
