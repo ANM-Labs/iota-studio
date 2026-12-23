@@ -26,8 +26,8 @@ add_executable(iota_studio_qt
   src/viewport_gl_widget.cpp
   src/workspace_dock_manager.hpp
   src/workspace_dock_manager.cpp
-  src/timeline_strip_widget.hpp
-  src/timeline_strip_widget.cpp
+  src/timeline_widget.hpp
+  src/timeline_widget.cpp
   src/qt_clipboard.hpp
   src/hierarchy_model.hpp
   src/hierarchy_model.cpp

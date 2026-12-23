@@ -57,7 +57,7 @@ class AssetBrowserPanel;
 class HierarchyPanel;
 class PropertyInspectorWidget;
 class SoundKeysWidget;
-class TimelineStripWidget;
+class TimelineWidget;
 class ViewportGLWidget;
 class WorkspaceDockManager;
 
@@ -100,6 +100,7 @@ class StudioMainWindow : public QMainWindow {
   void actionUndo();
   void actionRedo();
   void actionEditCommand(const std::string& commandId);
+  void actionTimelineCommand(const std::string& commandId);
   void actionResetSimulation();
   void actionTogglePlayPause();
   void actionStop();
@@ -126,6 +127,7 @@ class StudioMainWindow : public QMainWindow {
   // Phase 0 UI-independent services
   iota::editor_core::DocumentStore document_;
   iota::editor_core::ElementSelection selection_;
+  iota::editor_core::KeyframeSelection keySelection_;
   iota::editor_core::ViewportTargetState viewportTarget_;
   iota::editor_core::ClipboardService clipboard_;
   QtSystemClipboard sysClipboard_;
@@ -144,7 +146,7 @@ class StudioMainWindow : public QMainWindow {
   AssetBrowserPanel* assetBrowserPanel_ = nullptr;
   PropertyInspectorWidget* inspectorPanel_ = nullptr;
   SoundKeysWidget* soundKeysPanel_ = nullptr;
-  TimelineStripWidget* timelineStrip_ = nullptr;
+  TimelineWidget* timelinePanel_ = nullptr;
   QComboBox* compCombo_ = nullptr;
   QToolButton* lockPinBtn_ = nullptr;
   QComboBox* resCombo_ = nullptr;

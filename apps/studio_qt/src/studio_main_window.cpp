@@ -21,7 +21,7 @@
 #include "property_inspector_widget.hpp"
 #include "sound_keys_widget.hpp"
 #include "svg_icon_engine.hpp"
-#include "timeline_strip_widget.hpp"
+#include "timeline_widget.hpp"
 #include "viewport_gl_widget.hpp"
 #include "workspace_dock_manager.hpp"
 
@@ -219,6 +219,27 @@ void StudioMainWindow::setupCommands() {
   regEdit(kEditPrecompose, "Pre-Compose", "Ctrl+Shift+C");
   regEdit(kEditNudgeUp, "Move Layer Up", "Ctrl+Alt+Up");
   regEdit(kEditNudgeDown, "Move Layer Down", "Ctrl+Alt+Down");
+  regEdit(kEditSplitLayer, "Split Layer at Playhead", "Ctrl+Shift+D");
+
+  auto regTl = [&](std::string_view id, const char* label, const char* shortcut) {
+    const std::string idStr(id);
+    commands_.registerCommand({idStr, label, "Timeline", shortcut, nullptr,
+                               [this, idStr]() { actionTimelineCommand(idStr); }});
+  };
+  regTl(kTimelineStepPrev10Frames, "Step Back 10 Frames", "Shift+Left");
+  regTl(kTimelineStepNext10Frames, "Step Forward 10 Frames", "Shift+Right");
+  regTl(kTimelineJumpPrevKey, "Jump to Previous Keyframe", "J");
+  regTl(kTimelineJumpNextKey, "Jump to Next Keyframe", "K");
+  regTl(kTimelineEasyEase, "Easy Ease Keyframes", "F9");
+  regTl(kTimelineEasyEaseIn, "Easy Ease In", "Shift+F9");
+  regTl(kTimelineEasyEaseOut, "Easy Ease Out", "Ctrl+Shift+F9");
+  regTl(kTimelineSetWorkAreaStart, "Set Work Area Start", "B");
+  regTl(kTimelineSetWorkAreaEnd, "Set Work Area End", "N");
+  regTl(kTimelineAddMarker, "Add Timeline Marker", "*");
+  regTl(kTimelineTrimIn, "Trim Layer In-Point", "Alt+[");
+  regTl(kTimelineTrimOut, "Trim Layer Out-Point", "Alt+]");
+  regTl(kTimelineAlignIn, "Align Layer In-Point", "[");
+  regTl(kTimelineAlignOut, "Align Layer Out-Point", "]");
   commands_.registerCommand({std::string(kTimelineTogglePlay), "Play / Pause", "Playback", "Space", nullptr,
                              [this]() { actionTogglePlayPause(); }});
   commands_.registerCommand({"playback.stop", "Stop", "Playback", "", nullptr,
@@ -319,14 +340,43 @@ void StudioMainWindow::setupUi() {
                               soundKeysPanel_, Qt::RightDockWidgetArea, true);
   dockManager_->tabifyPanels(QStringLiteral("inspector"), QStringLiteral("soundkeys"));
 
-  // Bottom dock: Token-painted Timeline strip
-  timelineStrip_ = new TimelineStripWidget(this);
-  connect(timelineStrip_, &TimelineStripWidget::seekRequested, this, [this](double sec) {
+  // Bottom dock: Full custom QPainter Timeline panel
+  timelinePanel_ = new TimelineWidget(&document_.project(), &audio_, &selection_,
+                                      &keySelection_, &clipboard_, this);
+  connect(timelinePanel_, &TimelineWidget::seekRequested, this, [this](double sec) {
     transport_.seekSeconds(audio_, sec);
     updateTimecodeAndHud();
   });
+  connect(timelinePanel_, &TimelineWidget::activeCompositionChanged, this, [this](int idx) {
+    if (!viewportTarget_.viewportCompLocked &&
+        idx >= 0 && idx < static_cast<int>(document_.project().compositions.size())) {
+      viewportTarget_.viewportCompId = document_.project().compositions[static_cast<size_t>(idx)].id;
+    }
+    refreshInspectorSummary();
+    refreshCompositionViews(true);
+  });
+  connect(timelinePanel_, &TimelineWidget::selectionChanged, this, [this]() {
+    if (hierarchyPanel_) hierarchyPanel_->syncSelectionFromModel();
+    refreshInspectorSummary();
+  });
+  connect(timelinePanel_, &TimelineWidget::timelineMutated, this,
+          [this](bool liveOnly, const QString& undoLabel, bool resetSim) {
+            if (resetSim) renderHost_.resetSimulation();
+            if (!liveOnly) {
+              document_.commitSnapshot(undoLabel.toStdString());
+              refreshCommandStates();
+            } else {
+              document_.setDirty(true);
+            }
+          });
+  connect(timelinePanel_, &TimelineWidget::requestCommand, this, [this](const QString& cmdId) {
+    commands_.execute(cmdId.toStdString());
+  });
+  connect(timelinePanel_, &TimelineWidget::statusMessage, this, [this](const QString& msg) {
+    statusBar()->showMessage(msg, 3000);
+  });
   dockManager_->registerPanel(QStringLiteral("timeline"), QStringLiteral("Timeline"),
-                              timelineStrip_, Qt::BottomDockWidgetArea, true);
+                              timelinePanel_, Qt::BottomDockWidgetArea, true);
 
   statusStatsLabel_ = new QLabel(this);
   statusBar()->addPermanentWidget(statusStatsLabel_);
@@ -457,6 +507,23 @@ void StudioMainWindow::setupMenusAndToolbar() {
   auto* actStepFwd = playMenu->addAction(makeTintedIcon(theme_, IconId::StepForward),
                                          QStringLiteral("Step &Forward 1 Frame"));
   connect(actStepFwd, &QAction::triggered, this, [this]() { commands_.execute(kTimelineStepNextFrame); });
+
+  playMenu->addSeparator();
+  auto addTlAct = [&](const char* label, std::string_view id, const QKeySequence& seq) {
+    auto* a = playMenu->addAction(QString::fromUtf8(label));
+    if (!seq.isEmpty()) a->setShortcut(seq);
+    connect(a, &QAction::triggered, this, [this, id]() { commands_.execute(id); });
+  };
+  addTlAct("Step Back 10 Frames", kTimelineStepPrev10Frames, QKeySequence(QStringLiteral("Shift+Left")));
+  addTlAct("Step Forward 10 Frames", kTimelineStepNext10Frames, QKeySequence(QStringLiteral("Shift+Right")));
+  addTlAct("Previous Keyframe", kTimelineJumpPrevKey, QKeySequence(QStringLiteral("J")));
+  addTlAct("Next Keyframe", kTimelineJumpNextKey, QKeySequence(QStringLiteral("K")));
+  playMenu->addSeparator();
+  addTlAct("Easy Ease", kTimelineEasyEase, QKeySequence(QStringLiteral("F9")));
+  addTlAct("Set Work Area Start", kTimelineSetWorkAreaStart, QKeySequence(QStringLiteral("B")));
+  addTlAct("Set Work Area End", kTimelineSetWorkAreaEnd, QKeySequence(QStringLiteral("N")));
+  addTlAct("Add Marker", kTimelineAddMarker, QKeySequence(QStringLiteral("*")));
+  addTlAct("Split Layer", kEditSplitLayer, QKeySequence(QStringLiteral("Ctrl+Shift+D")));
 
   auto* viewMenu = menuBar()->addMenu(QStringLiteral("&View"));
   auto* appearanceMenu = viewMenu->addMenu(makeTintedIcon(theme_, IconId::Theme), QStringLiteral("&Appearance"));
@@ -619,8 +686,8 @@ void StudioMainWindow::applyThemeTokens(const EditorSurfaceTokens& tokens) {
       }
     }
   }
-  if (timelineStrip_) {
-    timelineStrip_->setSurfaceTokens(tokens);
+  if (timelinePanel_) {
+    timelinePanel_->setSurfaceTokens(tokens);
   }
   if (inspectorPanel_) {
     inspectorPanel_->setSurfaceTokens(tokens);
@@ -754,12 +821,8 @@ void StudioMainWindow::refreshCompositionViews(bool reloadHierarchy) {
     }
   }
 
-  if (timelineStrip_) {
-    const int activeIdx = viewportTarget_.resolveCompositionIndex(document_.project(), selection_.primaryCompIdx);
-    const int layers = (activeIdx >= 0 && activeIdx < static_cast<int>(comps.size()))
-                           ? static_cast<int>(comps[static_cast<size_t>(activeIdx)].elements.size())
-                           : 0;
-    timelineStrip_->setLayerCount(layers);
+  if (timelinePanel_) {
+    timelinePanel_->refreshFromProject();
   }
   updatingUi_ = false;
 }
@@ -831,10 +894,8 @@ void StudioMainWindow::updateTimecodeAndHud() {
     timecodeLabel_->setText(QStringLiteral("  %1  ").arg(QString::fromStdString(tc)));
   }
 
-  const auto& meta = document_.project().metadata;
-  if (timelineStrip_) {
-    const double waEnd = meta.workAreaEndSec > meta.workAreaStartSec ? meta.workAreaEndSec : durSec;
-    timelineStrip_->setTimeState(curSec, durSec, meta.workAreaStartSec, waEnd, meta.workAreaLoop);
+  if (timelinePanel_) {
+    timelinePanel_->setPlaybackState(curSec, targetFps_);
   }
 
   const auto& st = renderHost_.lastStats();
@@ -978,19 +1039,34 @@ void StudioMainWindow::actionEditCommand(const std::string& commandId) {
   if (commandId == cmd::kEditCut) {
     res = edits::cutSelection(proj, selection_, clipboard_, &sysClipboard_);
   } else if (commandId == cmd::kEditCopy) {
-    res = edits::copySelection(proj, selection_, clipboard_, &sysClipboard_);
+    if (timelinePanel_ && timelinePanel_->hasTimelineFocus() && !keySelection_.selectedKeys.empty()) {
+      res = edits::copyKeyframes(proj, keySelection_, clipboard_);
+    } else {
+      res = edits::copySelection(proj, selection_, clipboard_, &sysClipboard_);
+    }
   } else if (commandId == cmd::kEditPaste) {
-    res = edits::pasteHierarchyClipboard(proj, selection_, clipboard_, &sysClipboard_);
+    if (timelinePanel_ && timelinePanel_->hasTimelineFocus() && clipboard_.hasKeyframes()) {
+      res = edits::pasteKeyframes(proj, selection_, keySelection_, clipboard_,
+                                  selection_.primaryCompIdx, audio_.currentTimeSeconds(), targetFps_);
+    } else {
+      res = edits::pasteHierarchyClipboard(proj, selection_, clipboard_, &sysClipboard_);
+    }
   } else if (commandId == cmd::kEditDuplicate) {
     res = edits::duplicateSelection(proj, selection_);
   } else if (commandId == cmd::kEditDelete) {
-    res = edits::deleteSelection(proj, selection_);
+    if (timelinePanel_ && timelinePanel_->hasTimelineFocus() && !keySelection_.selectedKeys.empty()) {
+      res = edits::deleteKeyframes(proj, keySelection_);
+    } else {
+      res = edits::deleteSelection(proj, selection_);
+    }
   } else if (commandId == cmd::kEditPrecompose) {
     res = edits::precomposeSelection(proj, selection_);
   } else if (commandId == cmd::kEditNudgeUp) {
     res = edits::nudgeSelection(proj, selection_, -1, false);
   } else if (commandId == cmd::kEditNudgeDown) {
     res = edits::nudgeSelection(proj, selection_, 1, false);
+  } else if (commandId == cmd::kEditSplitLayer) {
+    res = edits::splitSelectedLayers(proj, selection_, selection_.primaryCompIdx, audio_.currentTimeSeconds());
   }
 
   if (res.mutated) {
@@ -1002,6 +1078,60 @@ void StudioMainWindow::actionEditCommand(const std::string& commandId) {
   } else if (res.selectionChanged) {
     refreshCompositionViews();
     refreshInspectorSummary();
+  }
+  if (!res.statusMessage.empty()) {
+    statusBar()->showMessage(QString::fromStdString(res.statusMessage), 3000);
+  }
+}
+
+void StudioMainWindow::actionTimelineCommand(const std::string& commandId) {
+  using namespace iota::editor_core;
+  auto& proj = document_.project();
+  const double nowSec = audio_.currentTimeSeconds();
+  const double durSec = std::max(1.0, audio_.durationSeconds());
+  const int ci = std::max(0, selection_.primaryCompIdx);
+  EditResult res;
+
+  if (commandId == cmd::kTimelineStepPrev10Frames) {
+    actionStepFrames(-10);
+    return;
+  } else if (commandId == cmd::kTimelineStepNext10Frames) {
+    actionStepFrames(10);
+    return;
+  } else if (commandId == cmd::kTimelineJumpPrevKey || commandId == cmd::kTimelineJumpNextKey) {
+    if (auto t = edits::findAdjacentKeyframeGlobalTime(
+            proj, selection_, ci, nowSec, targetFps_, commandId == cmd::kTimelineJumpNextKey)) {
+      transport_.seekSeconds(audio_, *t);
+      updateTimecodeAndHud();
+    }
+    return;
+  } else if (commandId == cmd::kTimelineEasyEase) {
+    res = edits::applyEasyEase(proj, keySelection_, iota::model::KeyframeEasing::EaseInOut);
+  } else if (commandId == cmd::kTimelineEasyEaseIn) {
+    res = edits::applyEasyEase(proj, keySelection_, iota::model::KeyframeEasing::EaseIn);
+  } else if (commandId == cmd::kTimelineEasyEaseOut) {
+    res = edits::applyEasyEase(proj, keySelection_, iota::model::KeyframeEasing::EaseOut);
+  } else if (commandId == cmd::kTimelineSetWorkAreaStart) {
+    res = edits::setWorkAreaBound(proj, false, nowSec, durSec);
+  } else if (commandId == cmd::kTimelineSetWorkAreaEnd) {
+    res = edits::setWorkAreaBound(proj, true, nowSec, durSec);
+  } else if (commandId == cmd::kTimelineAddMarker) {
+    res = edits::addTimelineMarker(proj, nowSec);
+  } else if (commandId == cmd::kTimelineTrimIn) {
+    res = edits::trimOrAlignSelectedLayers(proj, selection_, ci, nowSec, false, false);
+  } else if (commandId == cmd::kTimelineTrimOut) {
+    res = edits::trimOrAlignSelectedLayers(proj, selection_, ci, nowSec, true, false);
+  } else if (commandId == cmd::kTimelineAlignIn) {
+    res = edits::trimOrAlignSelectedLayers(proj, selection_, ci, nowSec, false, true);
+  } else if (commandId == cmd::kTimelineAlignOut) {
+    res = edits::trimOrAlignSelectedLayers(proj, selection_, ci, nowSec, true, true);
+  }
+
+  if (res.mutated) {
+    document_.commitSnapshot(res.undoLabel.empty() ? "Timeline Edit" : res.undoLabel);
+    refreshCompositionViews(false);
+    if (timelinePanel_) timelinePanel_->refreshFromProject();
+    refreshCommandStates();
   }
   if (!res.statusMessage.empty()) {
     statusBar()->showMessage(QString::fromStdString(res.statusMessage), 3000);
