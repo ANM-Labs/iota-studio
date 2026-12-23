@@ -1,0 +1,72 @@
+# Copyright (C) 2026 Vorlie
+# This file is part of Iota Studio.
+#
+# Iota Studio is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# Iota Studio is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+#
+# See the LICENSE file for the full license text.
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+add_executable(iota_studio_qt
+  src/main.cpp
+  src/theme_tokens.hpp
+  src/theme_manager.hpp
+  src/theme_manager.cpp
+  src/svg_icon_engine.hpp
+  src/svg_icon_engine.cpp
+)
+
+set_target_properties(iota_studio_qt PROPERTIES
+  AUTOMOC ON
+)
+
+target_link_libraries(iota_studio_qt
+  PRIVATE
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Widgets
+    Qt6::OpenGL
+    Qt6::OpenGLWidgets
+    Qt6::Svg
+    OpenGL::GL
+    iota_core
+    iota_model
+    iota_preset_io
+    iota_editor_core
+    iota_audio
+    iota_rhi
+    iota_rhi_gl45
+    iota_engine
+)
+
+if(IOTA_ENABLE_VIDEO_EXPORT)
+  target_compile_definitions(iota_studio_qt PRIVATE IOTA_ENABLE_VIDEO_EXPORT=1)
+  target_link_libraries(iota_studio_qt PRIVATE iota_export)
+endif()
+
+if(IOTA_BUILD_MCP)
+  target_compile_definitions(iota_studio_qt PRIVATE IOTA_ENABLE_MCP=1)
+  target_link_libraries(iota_studio_qt PRIVATE iota_editor_core_mcp iota_mcp)
+endif()
+
+iota_configure_target(iota_studio_qt)
+
+add_custom_command(TARGET iota_studio_qt POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
+    "${CMAKE_SOURCE_DIR}/assets/templates"
+    "$<TARGET_FILE_DIR:iota_studio_qt>/assets/templates"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    "${CMAKE_SOURCE_DIR}/assets/icon.png"
+    "$<TARGET_FILE_DIR:iota_studio_qt>/assets/icon.png"
+  COMMENT "Copying starter templates and icon for iota_studio_qt"
+)
+
+if(IOTA_BUILD_TESTS)
+  add_test(NAME iota_studio_qt_smoke_test COMMAND $<TARGET_FILE:iota_studio_qt> --smoke-test)
+endif()
