@@ -40,6 +40,7 @@
 #include <QTimer>
 
 #include <filesystem>
+#include <unordered_map>
 #include <vector>
 
 class QAction;
@@ -96,6 +97,9 @@ class StudioMainWindow : public QMainWindow {
   void actionOpenProject();
   void actionOpenProjectManager();
   void actionOpenPreferences();
+  void actionOpenCommandPalette();
+  void applyShortcutOverrides();
+  void rebuildWorkspacesMenu(QMenu* menu);
   void actionOpenAudio();
   void actionLoadTestTone();
   void actionSaveProject();
@@ -176,6 +180,9 @@ class StudioMainWindow : public QMainWindow {
   QAction* actSave_ = nullptr;
   QAction* actPlayPause_ = nullptr;
   QAction* actShowHud_ = nullptr;
+  QMenu* workspacesMenu_ = nullptr;
+  std::unordered_map<std::string, QAction*> commandActions_;
+  std::unordered_map<std::string, QString> shortcutOverrides_;
 
   QTimer renderTimer_;
   QElapsedTimer frameClock_;

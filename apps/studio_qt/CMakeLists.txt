@@ -55,6 +55,8 @@ add_executable(iota_studio_qt
   src/project_manager_dialog.cpp
   src/preferences_dialog.hpp
   src/preferences_dialog.cpp
+  src/command_palette_dialog.hpp
+  src/command_palette_dialog.cpp
   src/studio_main_window.hpp
   src/studio_main_window.cpp
 )

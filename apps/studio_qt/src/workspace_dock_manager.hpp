@@ -57,6 +57,13 @@ class WorkspaceDockManager : public QObject {
   bool restoreLayout(const QByteArray& state);
   void resetDefaultLayout();
 
+  void applyWorkspacePreset(const QString& presetName);
+  [[nodiscard]] static QStringList builtinWorkspacePresets();
+  void saveCustomWorkspace(const QString& name) const;
+  bool restoreCustomWorkspace(const QString& name);
+  [[nodiscard]] QStringList customWorkspaceNames() const;
+  bool deleteCustomWorkspace(const QString& name);
+
  Q_SIGNALS:
   void panelVisibilityChanged(const QString& id, bool visible);
 

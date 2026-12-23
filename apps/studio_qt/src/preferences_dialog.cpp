@@ -21,9 +21,14 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QHeaderView>
+#include <QKeySequenceEdit>
 #include <QLabel>
+#include <QPushButton>
 #include <QSettings>
 #include <QSpinBox>
+#include <QTabWidget>
+#include <QTableWidget>
 #include <QVBoxLayout>
 
 namespace iota::studio_qt {
@@ -51,14 +56,46 @@ void StudioPreferences::save() const {
   s.setValue(QStringLiteral("export/lowVramMode"), lowVramExportMode);
 }
 
-PreferencesDialog::PreferencesDialog(ThemeManager& theme, StudioPreferences& prefs, QWidget* parent)
-    : QDialog(parent), theme_(theme), prefs_(prefs) {
+void PreferencesDialog::loadShortcutOverrides(std::unordered_map<std::string, QString>& outOverrides) {
+  outOverrides.clear();
+  QSettings s(kSettingsOrg, kSettingsApp);
+  s.beginGroup(QStringLiteral("shortcuts"));
+  for (const QString& key : s.childKeys()) {
+    outOverrides[key.toStdString()] = s.value(key).toString();
+  }
+  s.endGroup();
+}
+
+void PreferencesDialog::saveShortcutOverrides(const std::unordered_map<std::string, QString>& overrides) {
+  QSettings s(kSettingsOrg, kSettingsApp);
+  s.remove(QStringLiteral("shortcuts"));
+  s.beginGroup(QStringLiteral("shortcuts"));
+  for (const auto& [cmdId, seq] : overrides) {
+    s.setValue(QString::fromStdString(cmdId), seq);
+  }
+  s.endGroup();
+}
+
+PreferencesDialog::PreferencesDialog(ThemeManager& theme,
+                                     StudioPreferences& prefs,
+                                     const iota::editor_core::CommandRegistry* registry,
+                                     std::unordered_map<std::string, QString>* shortcutOverrides,
+                                     QWidget* parent)
+    : QDialog(parent),
+      theme_(theme),
+      prefs_(prefs),
+      registry_(registry),
+      shortcutOverrides_(shortcutOverrides) {
   setWindowTitle(QStringLiteral("Preferences"));
-  resize(440, 340);
+  resize(540, 420);
 
   auto* root = new QVBoxLayout(this);
+  auto* tabs = new QTabWidget(this);
 
-  auto* appBox = new QGroupBox(QStringLiteral("Appearance"), this);
+  auto* genPage = new QWidget(tabs);
+  auto* genLayout = new QVBoxLayout(genPage);
+
+  auto* appBox = new QGroupBox(QStringLiteral("Appearance"), genPage);
   auto* appForm = new QFormLayout(appBox);
   schemeCombo_ = new QComboBox(appBox);
   schemeCombo_->addItem(QStringLiteral("Follow System"));
@@ -84,9 +121,9 @@ PreferencesDialog::PreferencesDialog(ThemeManager& theme, StudioPreferences& pre
   styleNoteLabel_ = new QLabel(appBox);
   styleNoteLabel_->setWordWrap(true);
   appForm->addRow(QStringLiteral("Active Style"), styleNoteLabel_);
-  root->addWidget(appBox);
+  genLayout->addWidget(appBox);
 
-  auto* prevBox = new QGroupBox(QStringLiteral("Preview && Export Defaults"), this);
+  auto* prevBox = new QGroupBox(QStringLiteral("Preview && Export Defaults"), genPage);
   auto* prevForm = new QFormLayout(prevBox);
   widthSpin_ = new QSpinBox(prevBox);
   widthSpin_->setRange(64, 4096);
@@ -111,7 +148,59 @@ PreferencesDialog::PreferencesDialog(ThemeManager& theme, StudioPreferences& pre
   lowVramCheck_ = new QCheckBox(QStringLiteral("Low-VRAM Export Mode (single GL context fallback)"), prevBox);
   lowVramCheck_->setChecked(prefs_.lowVramExportMode);
   prevForm->addRow(QString(), lowVramCheck_);
-  root->addWidget(prevBox);
+  genLayout->addWidget(prevBox);
+  genLayout->addStretch();
+  tabs->addTab(genPage, QStringLiteral("General"));
+
+  if (registry_ && shortcutOverrides_) {
+    auto* scPage = new QWidget(tabs);
+    auto* scLayout = new QVBoxLayout(scPage);
+    auto* table = new QTableWidget(scPage);
+    table->setColumnCount(3);
+    table->setHorizontalHeaderLabels({QStringLiteral("Category"), QStringLiteral("Command"), QStringLiteral("Shortcut")});
+    table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    table->verticalHeader()->setVisible(false);
+
+    const auto& cmds = registry_->all();
+    table->setRowCount(static_cast<int>(cmds.size()));
+    shortcutEdits_.clear();
+    shortcutEdits_.reserve(cmds.size());
+    for (int i = 0; i < static_cast<int>(cmds.size()); ++i) {
+      const auto& cmd = cmds[static_cast<size_t>(i)];
+      auto* catItem = new QTableWidgetItem(QString::fromStdString(cmd.category));
+      catItem->setFlags(catItem->flags() & ~Qt::ItemIsEditable);
+      auto* lblItem = new QTableWidgetItem(QString::fromStdString(cmd.label));
+      lblItem->setFlags(lblItem->flags() & ~Qt::ItemIsEditable);
+      table->setItem(i, 0, catItem);
+      table->setItem(i, 1, lblItem);
+
+      auto* edit = new QKeySequenceEdit(table);
+      QString active = QString::fromStdString(cmd.defaultShortcut);
+      if (const auto it = shortcutOverrides_->find(cmd.id); it != shortcutOverrides_->end()) {
+        active = it->second;
+      }
+      edit->setKeySequence(QKeySequence(active));
+      table->setCellWidget(i, 2, edit);
+      shortcutEdits_.emplace_back(cmd.id, edit);
+    }
+    scLayout->addWidget(table, 1);
+
+    auto* resetBtn = new QPushButton(QStringLiteral("Reset Shortcuts to Defaults"), scPage);
+    connect(resetBtn, &QPushButton::clicked, this, [this]() {
+      if (!registry_) return;
+      for (const auto& [cmdId, edit] : shortcutEdits_) {
+        if (const auto* cmd = registry_->find(cmdId)) {
+          edit->setKeySequence(QKeySequence(QString::fromStdString(cmd->defaultShortcut)));
+        }
+      }
+    });
+    scLayout->addWidget(resetBtn, 0, Qt::AlignRight);
+    tabs->addTab(scPage, QStringLiteral("Shortcuts"));
+  }
+
+  root->addWidget(tabs, 1);
 
   auto* btns = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
   connect(btns, &QDialogButtonBox::accepted, this, [this]() {
@@ -121,6 +210,18 @@ PreferencesDialog::PreferencesDialog(ThemeManager& theme, StudioPreferences& pre
     prefs_.fxaaEnabled = fxaaCheck_->isChecked();
     prefs_.lowVramExportMode = lowVramCheck_->isChecked();
     prefs_.save();
+    if (registry_ && shortcutOverrides_) {
+      shortcutOverrides_->clear();
+      for (const auto& [cmdId, edit] : shortcutEdits_) {
+        const auto* cmd = registry_->find(cmdId);
+        const QString defSeq = cmd ? QString::fromStdString(cmd->defaultShortcut) : QString{};
+        const QString curSeq = edit->keySequence().toString(QKeySequence::PortableText);
+        if (curSeq != defSeq) {
+          (*shortcutOverrides_)[cmdId] = curSeq;
+        }
+      }
+      saveShortcutOverrides(*shortcutOverrides_);
+    }
     accept();
   });
   connect(btns, &QDialogButtonBox::rejected, this, &QDialog::reject);

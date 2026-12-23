@@ -17,10 +17,18 @@
 
 #include "theme_manager.hpp"
 
+#include "iota/editor_core/command_registry.hpp"
+
 #include <QDialog>
+#include <QString>
+
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 class QCheckBox;
 class QComboBox;
+class QKeySequenceEdit;
 class QLabel;
 class QSpinBox;
 
@@ -41,13 +49,23 @@ class PreferencesDialog : public QDialog {
   Q_OBJECT
 
  public:
-  PreferencesDialog(ThemeManager& theme, StudioPreferences& prefs, QWidget* parent = nullptr);
+  PreferencesDialog(ThemeManager& theme,
+                    StudioPreferences& prefs,
+                    const iota::editor_core::CommandRegistry* registry = nullptr,
+                    std::unordered_map<std::string, QString>* shortcutOverrides = nullptr,
+                    QWidget* parent = nullptr);
+
+  static void loadShortcutOverrides(std::unordered_map<std::string, QString>& outOverrides);
+  static void saveShortcutOverrides(const std::unordered_map<std::string, QString>& overrides);
 
  private:
   void updateStyleNote();
 
   ThemeManager& theme_;
   StudioPreferences& prefs_;
+  const iota::editor_core::CommandRegistry* registry_ = nullptr;
+  std::unordered_map<std::string, QString>* shortcutOverrides_ = nullptr;
+  std::vector<std::pair<std::string, QKeySequenceEdit*>> shortcutEdits_;
   QComboBox* schemeCombo_ = nullptr;
   QComboBox* styleCombo_ = nullptr;
   QLabel* styleNoteLabel_ = nullptr;

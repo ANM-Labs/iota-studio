@@ -16,6 +16,7 @@
 #include "studio_main_window.hpp"
 
 #include "asset_browser_panel.hpp"
+#include "command_palette_dialog.hpp"
 #include "docs_widget.hpp"
 #include "graph_editor_widget.hpp"
 #include "hierarchy_panel.hpp"
@@ -54,6 +55,7 @@
 #include <QGroupBox>
 #include <QHeaderView>
 #include <QIcon>
+#include <QInputDialog>
 #include <QLabel>
 #include <QMenu>
 #include <QMenuBar>
@@ -129,6 +131,8 @@ StudioMainWindow::StudioMainWindow(ThemeManager& themeManager, QWidget* parent)
   setupCommands();
   setupUi();
   setupMenusAndToolbar();
+  PreferencesDialog::loadShortcutOverrides(shortcutOverrides_);
+  applyShortcutOverrides();
 
   std::string glErr;
   if (!renderHost_.initialize(&glErr)) {
@@ -259,6 +263,8 @@ void StudioMainWindow::setupCommands() {
                                  dockManager_->showPanel(QStringLiteral("docs"), !vis);
                                }
                              }});
+  commands_.registerCommand({"view.commandPalette", "Command Palette...", "View", "Ctrl+K", nullptr,
+                             [this]() { actionOpenCommandPalette(); }});
 }
 
 void StudioMainWindow::setupUi() {
@@ -501,10 +507,12 @@ void StudioMainWindow::setupMenusAndToolbar() {
   auto* fileMenu = menuBar()->addMenu(QStringLiteral("&File"));
   auto* actNew = fileMenu->addAction(makeTintedIcon(theme_, IconId::New), QStringLiteral("&New Project"));
   actNew->setShortcut(QKeySequence::New);
+  commandActions_[std::string(kFileNew)] = actNew;
   connect(actNew, &QAction::triggered, this, [this]() { commands_.execute(kFileNew); });
 
   auto* actOpen = fileMenu->addAction(makeTintedIcon(theme_, IconId::Open), QStringLiteral("&Open Project..."));
   actOpen->setShortcut(QKeySequence::Open);
+  commandActions_[std::string(kFileOpen)] = actOpen;
   connect(actOpen, &QAction::triggered, this, [this]() { commands_.execute(kFileOpen); });
 
   auto* actProjMgr = fileMenu->addAction(QStringLiteral("Project &Manager..."));
@@ -519,10 +527,12 @@ void StudioMainWindow::setupMenusAndToolbar() {
   fileMenu->addSeparator();
   actSave_ = fileMenu->addAction(makeTintedIcon(theme_, IconId::Save), QStringLiteral("&Save Project"));
   actSave_->setShortcut(QKeySequence::Save);
+  commandActions_[std::string(kFileSave)] = actSave_;
   connect(actSave_, &QAction::triggered, this, [this]() { commands_.execute(kFileSave); });
 
   auto* actSaveAs = fileMenu->addAction(QStringLiteral("Save Project &As..."));
   actSaveAs->setShortcut(QKeySequence::SaveAs);
+  commandActions_[std::string(kFileSaveAs)] = actSaveAs;
   connect(actSaveAs, &QAction::triggered, this, [this]() { commands_.execute(kFileSaveAs); });
 
 #ifdef IOTA_ENABLE_VIDEO_EXPORT
@@ -539,16 +549,19 @@ void StudioMainWindow::setupMenusAndToolbar() {
   auto* editMenu = menuBar()->addMenu(QStringLiteral("&Edit"));
   actUndo_ = editMenu->addAction(makeTintedIcon(theme_, IconId::Undo), QStringLiteral("&Undo"));
   actUndo_->setShortcut(QKeySequence::Undo);
+  commandActions_[std::string(kEditUndo)] = actUndo_;
   connect(actUndo_, &QAction::triggered, this, [this]() { commands_.execute(kEditUndo); });
 
   actRedo_ = editMenu->addAction(makeTintedIcon(theme_, IconId::Redo), QStringLiteral("&Redo"));
   actRedo_->setShortcut(QKeySequence::Redo);
+  commandActions_[std::string(kEditRedo)] = actRedo_;
   connect(actRedo_, &QAction::triggered, this, [this]() { commands_.execute(kEditRedo); });
 
   editMenu->addSeparator();
   auto addEditAct = [&](const char* label, std::string_view cmdId, const QKeySequence& seq) {
     auto* a = editMenu->addAction(QString::fromUtf8(label));
     if (!seq.isEmpty()) a->setShortcut(seq);
+    commandActions_[std::string(cmdId)] = a;
     connect(a, &QAction::triggered, this, [this, cmdId]() { commands_.execute(cmdId); });
   };
   addEditAct("Cu&t", kEditCut, QKeySequence::Cut);
@@ -573,23 +586,28 @@ void StudioMainWindow::setupMenusAndToolbar() {
   auto* playMenu = menuBar()->addMenu(QStringLiteral("&Playback"));
   actPlayPause_ = playMenu->addAction(makeTintedIcon(theme_, IconId::Play), QStringLiteral("&Play / Pause"));
   actPlayPause_->setShortcut(Qt::Key_Space);
+  commandActions_[std::string(kTimelineTogglePlay)] = actPlayPause_;
   connect(actPlayPause_, &QAction::triggered, this, [this]() { commands_.execute(kTimelineTogglePlay); });
 
   auto* actStop = playMenu->addAction(makeTintedIcon(theme_, IconId::Stop), QStringLiteral("&Stop"));
+  commandActions_["playback.stop"] = actStop;
   connect(actStop, &QAction::triggered, this, [this]() { commands_.execute("playback.stop"); });
 
   auto* actStepBack = playMenu->addAction(makeTintedIcon(theme_, IconId::StepBack),
                                           QStringLiteral("Step &Back 1 Frame"));
+  commandActions_[std::string(kTimelineStepPrevFrame)] = actStepBack;
   connect(actStepBack, &QAction::triggered, this, [this]() { commands_.execute(kTimelineStepPrevFrame); });
 
   auto* actStepFwd = playMenu->addAction(makeTintedIcon(theme_, IconId::StepForward),
                                          QStringLiteral("Step &Forward 1 Frame"));
+  commandActions_[std::string(kTimelineStepNextFrame)] = actStepFwd;
   connect(actStepFwd, &QAction::triggered, this, [this]() { commands_.execute(kTimelineStepNextFrame); });
 
   playMenu->addSeparator();
   auto addTlAct = [&](const char* label, std::string_view id, const QKeySequence& seq) {
     auto* a = playMenu->addAction(QString::fromUtf8(label));
     if (!seq.isEmpty()) a->setShortcut(seq);
+    commandActions_[std::string(id)] = a;
     connect(a, &QAction::triggered, this, [this, id]() { commands_.execute(id); });
   };
   addTlAct("Step Back 10 Frames", kTimelineStepPrev10Frames, QKeySequence(QStringLiteral("Shift+Left")));
@@ -649,8 +667,15 @@ void StudioMainWindow::setupMenusAndToolbar() {
     viewport_->setHudVisible(checked);
   });
 
-  auto* actResetLayout = viewMenu->addAction(makeTintedIcon(theme_, IconId::Layout),
-                                             QStringLiteral("&Reset Workspace Layout"));
+  auto* actPalette = viewMenu->addAction(QStringLiteral("&Command Palette..."));
+  actPalette->setShortcut(QKeySequence(QStringLiteral("Ctrl+K")));
+  commandActions_["view.commandPalette"] = actPalette;
+  connect(actPalette, &QAction::triggered, this, [this]() { commands_.execute("view.commandPalette"); });
+
+  workspacesMenu_ = viewMenu->addMenu(makeTintedIcon(theme_, IconId::Layout), QStringLiteral("&Workspaces"));
+  rebuildWorkspacesMenu(workspacesMenu_);
+
+  auto* actResetLayout = viewMenu->addAction(QStringLiteral("&Reset Workspace Layout"));
   connect(actResetLayout, &QAction::triggered, this, [this]() {
     dockManager_->resetDefaultLayout();
   });
@@ -658,6 +683,7 @@ void StudioMainWindow::setupMenusAndToolbar() {
   auto* helpMenu = menuBar()->addMenu(QStringLiteral("&Help"));
   auto* actDocs = helpMenu->addAction(QStringLiteral("&Documentation"));
   actDocs->setShortcut(QKeySequence(QStringLiteral("F1")));
+  commandActions_[std::string(kViewToggleDocs)] = actDocs;
   connect(actDocs, &QAction::triggered, this, [this]() { commands_.execute(kViewToggleDocs); });
   auto* actAbout = helpMenu->addAction(QStringLiteral("&About Iota Studio"));
   connect(actAbout, &QAction::triggered, this, [this]() { showAboutDialog(); });
@@ -880,9 +906,69 @@ void StudioMainWindow::actionOpenProjectManager() {
 }
 
 void StudioMainWindow::actionOpenPreferences() {
-  PreferencesDialog dlg(theme_, prefs_, this);
-  dlg.exec();
+  PreferencesDialog dlg(theme_, prefs_, &commands_, &shortcutOverrides_, this);
+  if (dlg.exec() == QDialog::Accepted) {
+    applyShortcutOverrides();
+  }
   refreshInspectorSummary();
+}
+
+void StudioMainWindow::actionOpenCommandPalette() {
+  CommandPaletteDialog dlg(commands_, shortcutOverrides_, this);
+  if (dlg.exec() == QDialog::Accepted) {
+    const QString id = dlg.selectedCommandId();
+    if (!id.isEmpty()) {
+      commands_.execute(id.toStdString());
+    }
+  }
+}
+
+void StudioMainWindow::applyShortcutOverrides() {
+  for (const auto& cmd : commands_.all()) {
+    const auto actIt = commandActions_.find(cmd.id);
+    if (actIt == commandActions_.end() || !actIt->second) continue;
+    QString seq = QString::fromStdString(cmd.defaultShortcut);
+    if (const auto ovIt = shortcutOverrides_.find(cmd.id); ovIt != shortcutOverrides_.end()) {
+      seq = ovIt->second;
+    }
+    actIt->second->setShortcut(QKeySequence(seq));
+  }
+}
+
+void StudioMainWindow::rebuildWorkspacesMenu(QMenu* menu) {
+  if (!menu || !dockManager_) return;
+  menu->clear();
+  for (const QString& preset : WorkspaceDockManager::builtinWorkspacePresets()) {
+    auto* a = menu->addAction(preset);
+    connect(a, &QAction::triggered, this, [this, preset]() {
+      if (dockManager_) dockManager_->applyWorkspacePreset(preset);
+      statusBar()->showMessage(QStringLiteral("Workspace: %1").arg(preset), 2500);
+    });
+  }
+  const QStringList custom = dockManager_->customWorkspaceNames();
+  if (!custom.isEmpty()) {
+    menu->addSeparator();
+    for (const QString& name : custom) {
+      auto* a = menu->addAction(name);
+      connect(a, &QAction::triggered, this, [this, name]() {
+        if (dockManager_) dockManager_->restoreCustomWorkspace(name);
+        statusBar()->showMessage(QStringLiteral("Restored workspace: %1").arg(name), 2500);
+      });
+    }
+  }
+  menu->addSeparator();
+  auto* actSaveWs = menu->addAction(QStringLiteral("Save Current Workspace..."));
+  connect(actSaveWs, &QAction::triggered, this, [this]() {
+    if (!dockManager_) return;
+    bool ok = false;
+    const QString name = QInputDialog::getText(this, QStringLiteral("Save Workspace"),
+                                               QStringLiteral("Workspace name:"),
+                                               QLineEdit::Normal, QStringLiteral("Custom"), &ok);
+    if (!ok || name.trimmed().isEmpty()) return;
+    dockManager_->saveCustomWorkspace(name.trimmed());
+    rebuildWorkspacesMenu(workspacesMenu_);
+    statusBar()->showMessage(QStringLiteral("Saved workspace: %1").arg(name.trimmed()), 3000);
+  });
 }
 
 void StudioMainWindow::refreshWindowTitle() {

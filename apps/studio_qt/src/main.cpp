@@ -13,15 +13,22 @@
 // See the LICENSE file for the full license text.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "code_editor_widget.hpp"
+#include "command_palette_dialog.hpp"
+#include "docs_widget.hpp"
+#include "graph_editor_widget.hpp"
 #include "hierarchy_model.hpp"
 #include "preview_render_host.hpp"
 #include "property_inspector_widget.hpp"
+#include "script_editor_widget.hpp"
+#include "shader_editor_widget.hpp"
 #include "sound_keys_widget.hpp"
 #include "studio_main_window.hpp"
 #include "svg_icon_engine.hpp"
 #include "theme_manager.hpp"
 #include "timeline_widget.hpp"
 #include "viewport_gl_widget.hpp"
+#include "workspace_dock_manager.hpp"
 #ifdef IOTA_ENABLE_VIDEO_EXPORT
 #include "export_render_runner.hpp"
 #endif
@@ -30,6 +37,7 @@
 #include "iota/audio/audio_engine.hpp"
 #include "iota/core/utf8_path.hpp"
 #include "iota/editor_core/clipboard_service.hpp"
+#include "iota/editor_core/command_registry.hpp"
 #include "iota/editor_core/document_store.hpp"
 #include "iota/editor_core/edit_commands.hpp"
 #include "iota/editor_core/property_schema.hpp"
@@ -473,6 +481,118 @@ int runPhase3ValidationTest(iota::studio_qt::ThemeManager& theme) {
   return 0;
 }
 
+int runPhase4ValidationTest(iota::studio_qt::ThemeManager& theme) {
+  auto proj = iota::model::createStarterProject();
+  iota::audio::AudioEngine audio;
+  audio.loadTrack(iota::audio::createSyntheticSineTrack(110.0f, 6.0, 44100, 0.35f, "Phase4Test"));
+  iota::editor_core::ElementSelection sel;
+  iota::editor_core::KeyframeSelection ksel;
+  sel.selectSingleElement(0, 0);
+
+  // Seed a keyframe track for GraphEditorWidget
+  iota::model::Keyframe k0;
+  k0.timeSec = 0.0;
+  k0.value = 0.0f;
+  iota::model::Keyframe k1;
+  k1.timeSec = 2.0;
+  k1.value = 1.0f;
+  iota::model::upsertKeyframe(proj.desktopTracks, 0, 0, "opacity", iota::model::KeyframeValueType::Float, k0);
+  iota::model::upsertKeyframe(proj.desktopTracks, 0, 0, "opacity", iota::model::KeyframeValueType::Float, k1);
+  ksel.selectSingleKey(0, 0);
+
+  // 1. GraphEditorWidget Value + Speed render & easing preset
+  iota::studio_qt::GraphEditorWidget graph(&proj, &sel, &ksel);
+  graph.setSurfaceTokens(theme.tokens());
+  graph.resize(800, 260);
+  graph.fitView();
+  QImage valImg(800, 260, QImage::Format_ARGB32_Premultiplied);
+  graph.setMode(iota::studio_qt::GraphEditorWidget::GraphMode::Value);
+  graph.renderCanvasTo(valImg);
+  graph.setMode(iota::studio_qt::GraphEditorWidget::GraphMode::Speed);
+  QImage spdImg(800, 260, QImage::Format_ARGB32_Premultiplied);
+  graph.renderCanvasTo(spdImg);
+  graph.applyEasingToSelection(iota::model::KeyframeEasing::EaseInOut);
+  if (proj.desktopTracks[0].keyframes[0].easing != iota::model::KeyframeEasing::EaseInOut) {
+    std::cerr << "Phase 4 validation failed: GraphEditorWidget easing preset\n";
+    return 1;
+  }
+
+  // 2. ShaderEditorWidget + GLSL syntax highlighter + localAssets byte round-trip
+  iota::studio_qt::ShaderEditorWidget shaderEd(&proj);
+  shaderEd.setSurfaceTokens(theme.tokens());
+  if (!shaderEd.createShaderAsset(QStringLiteral("p4_test.glsl"),
+                                  QStringLiteral("uniform float u_time;\nvoid main(){ iota_FragColor = vec4(1.0); }\n"))) {
+    std::cerr << "Phase 4 validation failed: createShaderAsset\n";
+    return 1;
+  }
+  shaderEd.editor()->setPlainText(QStringLiteral("uniform float u_time;\n// edited\nvoid main(){ iota_FragColor = vec4(0.5); }\n"));
+  if (!shaderEd.applyCurrentShader()) {
+    std::cerr << "Phase 4 validation failed: applyCurrentShader\n";
+    return 1;
+  }
+  const auto shIt = proj.localAssets.find("p4_test.glsl");
+  if (shIt == proj.localAssets.end() || shIt->second.size() < 20) {
+    std::cerr << "Phase 4 validation failed: shader asset byte round-trip\n";
+    return 1;
+  }
+
+  // 3. ScriptEditorWidget + Lua highlighter + sandboxed execution
+  iota::studio_qt::ScriptEditorWidget scriptEd(&proj, &audio, &sel);
+  scriptEd.setSurfaceTokens(theme.tokens());
+  scriptEd.automationEditor()->setPlainText(QStringLiteral("project.addMarker(1.5, 'LuaDrop')\nlog('ok')\n"));
+  const auto runRes = scriptEd.runAutomationScript();
+  if (!runRes.ok || !runRes.mutated || proj.metadata.markers.empty()) {
+    std::cerr << "Phase 4 validation failed: Lua automation script (" << runRes.error << ")\n";
+    return 1;
+  }
+
+  // 4. DocsWidget population & search filtering
+  iota::studio_qt::DocsWidget docs;
+  docs.setSurfaceTokens(theme.tokens());
+  const int allDocs = docs.visibleEntryCount();
+  docs.setFilter(QStringLiteral("SoundKeys"));
+  const int filteredDocs = docs.visibleEntryCount();
+  if (allDocs < 10 || filteredDocs <= 0 || filteredDocs >= allDocs) {
+    std::cerr << "Phase 4 validation failed: DocsWidget counts all=" << allDocs << " filtered=" << filteredDocs << "\n";
+    return 1;
+  }
+
+  // 5. CommandRegistry search + CommandPaletteDialog + WorkspaceDockManager presets
+  iota::editor_core::CommandRegistry reg;
+  reg.registerCommand({"timeline.easyEase", "Easy Ease Keyframes", "Timeline", "F9", nullptr, []() {}});
+  reg.registerCommand({"view.toggleDocs", "Toggle Documentation", "View", "F1", nullptr, []() {}});
+  std::unordered_map<std::string, QString> shortcuts;
+  iota::studio_qt::CommandPaletteDialog palette(reg, shortcuts);
+  palette.setQuery(QStringLiteral("easy"));
+  if (palette.matchCount() != 1) {
+    std::cerr << "Phase 4 validation failed: CommandPaletteDialog matchCount=" << palette.matchCount() << "\n";
+    return 1;
+  }
+
+  QMainWindow dummyMain;
+  iota::studio_qt::WorkspaceDockManager ws(&dummyMain);
+  ws.registerPanel(QStringLiteral("inspector"), QStringLiteral("Inspector"), new QWidget(&dummyMain), Qt::RightDockWidgetArea, true);
+  ws.registerPanel(QStringLiteral("timeline"), QStringLiteral("Timeline"), new QWidget(&dummyMain), Qt::BottomDockWidgetArea, true);
+  ws.registerPanel(QStringLiteral("graph_editor"), QStringLiteral("Graph Editor"), new QWidget(&dummyMain), Qt::BottomDockWidgetArea, true);
+  ws.registerPanel(QStringLiteral("shader_editor"), QStringLiteral("Shader Editor"), new QWidget(&dummyMain), Qt::RightDockWidgetArea, true);
+  ws.registerPanel(QStringLiteral("script_editor"), QStringLiteral("Script Editor"), new QWidget(&dummyMain), Qt::RightDockWidgetArea, true);
+  ws.registerPanel(QStringLiteral("docs"), QStringLiteral("Documentation"), new QWidget(&dummyMain), Qt::RightDockWidgetArea, false);
+  ws.applyWorkspacePreset(QStringLiteral("Animation"));
+  ws.applyWorkspacePreset(QStringLiteral("Shader & Code"));
+  const QString tmpWs = QStringLiteral("__p4_validation_tmp__");
+  ws.saveCustomWorkspace(tmpWs);
+  const bool restored = ws.restoreCustomWorkspace(tmpWs);
+  ws.deleteCustomWorkspace(tmpWs);
+  if (!restored) {
+    std::cerr << "Phase 4 validation failed: WorkspaceDockManager custom save/restore\n";
+    return 1;
+  }
+
+  std::cout << "iota_studio_qt Phase 4 validation passed (GraphEditor + Shader/Lua editors + Docs "
+            << allDocs << " pages + CommandPalette + Workspaces)\n";
+  return 0;
+}
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -496,10 +616,12 @@ int main(int argc, char* argv[]) {
   QCommandLineOption glValOpt(QStringLiteral("gl-validation-test"), QStringLiteral("Run OpenGL viewport lifecycle validation."));
   QCommandLineOption p2ValOpt(QStringLiteral("phase2-validation-test"), QStringLiteral("Run Phase 2 editing, hidden MCP PNG, and concurrent export validation."));
   QCommandLineOption p3ValOpt(QStringLiteral("phase3-validation-test"), QStringLiteral("Run Phase 3 SoundKeys, Timeline stress/paint benchmark, and stopwatch validation."));
+  QCommandLineOption p4ValOpt(QStringLiteral("phase4-validation-test"), QStringLiteral("Run Phase 4 GraphEditor, Shader/Lua editors, Docs, CommandPalette, and Workspaces validation."));
   parser.addOption(smokeOpt);
   parser.addOption(glValOpt);
   parser.addOption(p2ValOpt);
   parser.addOption(p3ValOpt);
+  parser.addOption(p4ValOpt);
   parser.addPositionalArgument(QStringLiteral("project"), QStringLiteral("Optional .iota/.viz/.json project to open."));
   parser.process(app);
 
@@ -518,6 +640,9 @@ int main(int argc, char* argv[]) {
   }
   if (parser.isSet(p3ValOpt)) {
     return runPhase3ValidationTest(theme);
+  }
+  if (parser.isSet(p4ValOpt)) {
+    return runPhase4ValidationTest(theme);
   }
 
   iota::studio_qt::StudioMainWindow win(theme);

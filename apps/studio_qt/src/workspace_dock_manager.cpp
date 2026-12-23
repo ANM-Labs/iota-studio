@@ -16,9 +16,16 @@
 #include "workspace_dock_manager.hpp"
 
 #include <QAction>
+#include <QSettings>
 #include <QWidget>
 
 namespace iota::studio_qt {
+
+namespace {
+constexpr const char* kWsSettingsOrg = "ANM Labs";
+constexpr const char* kWsSettingsApp = "Iota Studio";
+constexpr const char* kWsPrefix = "workspaces/";
+}  // namespace
 
 WorkspaceDockManager::WorkspaceDockManager(QMainWindow* mainWindow, QObject* parent)
     : QObject(parent), mainWindow_(mainWindow) {
@@ -132,6 +139,80 @@ void WorkspaceDockManager::resetDefaultLayout() {
     mainWindow_->addDockWidget(entry.defaultArea, entry.dock);
     entry.dock->setVisible(entry.defaultVisible);
   }
+}
+
+QStringList WorkspaceDockManager::builtinWorkspacePresets() {
+  return {QStringLiteral("Default"), QStringLiteral("Animation"), QStringLiteral("Shader & Code")};
+}
+
+void WorkspaceDockManager::applyWorkspacePreset(const QString& presetName) {
+  if (!mainWindow_) return;
+  for (const auto& entry : panels_) {
+    if (!entry.dock) continue;
+    entry.dock->setFloating(false);
+    mainWindow_->addDockWidget(entry.defaultArea, entry.dock);
+  }
+  if (presetName == QStringLiteral("Animation")) {
+    showPanel(QStringLiteral("project"), false);
+    showPanel(QStringLiteral("assets"), false);
+    showPanel(QStringLiteral("shader_editor"), false);
+    showPanel(QStringLiteral("script_editor"), false);
+    showPanel(QStringLiteral("docs"), false);
+    showPanel(QStringLiteral("soundkeys"), false);
+    showPanel(QStringLiteral("inspector"), true);
+    showPanel(QStringLiteral("timeline"), true);
+    showPanel(QStringLiteral("graph_editor"), true);
+    dockWidget(QStringLiteral("graph_editor"))->raise();
+    return;
+  }
+  if (presetName == QStringLiteral("Shader & Code")) {
+    showPanel(QStringLiteral("project"), false);
+    showPanel(QStringLiteral("assets"), true);
+    showPanel(QStringLiteral("inspector"), false);
+    showPanel(QStringLiteral("soundkeys"), false);
+    showPanel(QStringLiteral("timeline"), true);
+    showPanel(QStringLiteral("graph_editor"), false);
+    showPanel(QStringLiteral("docs"), true);
+    showPanel(QStringLiteral("shader_editor"), true);
+    showPanel(QStringLiteral("script_editor"), true);
+    dockWidget(QStringLiteral("shader_editor"))->raise();
+    return;
+  }
+  resetDefaultLayout();
+  if (auto* insp = dockWidget(QStringLiteral("inspector"))) insp->raise();
+  if (auto* proj = dockWidget(QStringLiteral("project"))) proj->raise();
+  if (auto* tl = dockWidget(QStringLiteral("timeline"))) tl->raise();
+}
+
+void WorkspaceDockManager::saveCustomWorkspace(const QString& name) const {
+  if (!mainWindow_ || name.trimmed().isEmpty()) return;
+  QSettings s(kWsSettingsOrg, kWsSettingsApp);
+  s.setValue(QString::fromLatin1(kWsPrefix) + name.trimmed(), saveLayout());
+}
+
+bool WorkspaceDockManager::restoreCustomWorkspace(const QString& name) {
+  if (!mainWindow_ || name.trimmed().isEmpty()) return false;
+  QSettings s(kWsSettingsOrg, kWsSettingsApp);
+  const QByteArray data = s.value(QString::fromLatin1(kWsPrefix) + name.trimmed()).toByteArray();
+  return !data.isEmpty() && restoreLayout(data);
+}
+
+QStringList WorkspaceDockManager::customWorkspaceNames() const {
+  QSettings s(kWsSettingsOrg, kWsSettingsApp);
+  s.beginGroup(QStringLiteral("workspaces"));
+  QStringList names = s.childKeys();
+  s.endGroup();
+  names.sort();
+  return names;
+}
+
+bool WorkspaceDockManager::deleteCustomWorkspace(const QString& name) {
+  if (name.trimmed().isEmpty()) return false;
+  QSettings s(kWsSettingsOrg, kWsSettingsApp);
+  const QString key = QString::fromLatin1(kWsPrefix) + name.trimmed();
+  if (!s.contains(key)) return false;
+  s.remove(key);
+  return true;
 }
 
 }  // namespace iota::studio_qt
